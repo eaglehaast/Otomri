@@ -95,19 +95,6 @@ export function imageRect(img: PlacedImage) {
   return { x: img.pos.x, y: img.pos.y, w: img.width, h: img.height };
 }
 
-// Hit-testing uses the base rectangle: object interaction happens in Scene
-// mode, where keyframe animation is not applied.
-export function hitTestImage(images: PlacedImage[], p: Vec2): PlacedImage | null {
-  // Topmost first (last drawn).
-  for (let i = images.length - 1; i >= 0; i--) {
-    const r = imageRect(images[i]);
-    if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
-      return images[i];
-    }
-  }
-  return null;
-}
-
 // Spread multiple newly added images so they don't stack exactly on top of each other.
 export function placeNewImages(
   images: PlacedImage[],

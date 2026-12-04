@@ -7,6 +7,7 @@ import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
 import { positionAtTime } from "./keyframes";
 import type { Corner } from "./images";
+import type { Vec2 } from "./scene";
 
 export const CORNER_LIST: Corner[] = ["nw", "ne", "sw", "se"];
 
@@ -23,6 +24,24 @@ export function renderOrigin(img: PlacedImage, t: number, animate: boolean) {
 export function displayRect(img: PlacedImage, t: number, animate: boolean) {
   const o = renderOrigin(img, t, animate);
   return { x: o.x, y: o.y, w: img.width, h: img.height };
+}
+
+// Topmost image whose displayed rectangle (at time t) contains the scene
+// point p. Same geometry as rendering — single source of truth.
+export function hitTestImage(
+  images: PlacedImage[],
+  p: Vec2,
+  t: number,
+  animate: boolean
+): PlacedImage | null {
+  // Topmost first (last drawn).
+  for (let i = images.length - 1; i >= 0; i--) {
+    const r = displayRect(images[i], t, animate);
+    if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
+      return images[i];
+    }
+  }
+  return null;
 }
 
 // Corner marker position in scene coordinates at time t.

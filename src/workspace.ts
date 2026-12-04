@@ -1,11 +1,11 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import { renderScene, hitTestHandle } from "./renderer";
+import { hitTestImage } from "./render";
 import {
   PlacedImage,
   Corner,
   importImages,
-  hitTestImage,
   placeNewImages,
   duplicateImage,
   resizeImagePreservingAspect,
@@ -459,14 +459,18 @@ export function renderWorkspace(
 
     const sel = selectedImage();
 
+    // In Animation mode interaction follows the displayed (interpolated)
+    // geometry; in Scene mode there is no animation applied (animate=false).
+    const animate = mode === "animation";
+
     // Priority: corner handles of the selection -> image body.
-    const handle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, mode === "animation") : null;
+    const handle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, animate) : null;
     if (handle) {
       dragMode = "resize";
       draggedImage = sel;
       resizeCorner = handle;
     } else {
-      const hit = hitTestImage(placed, p);
+      const hit = hitTestImage(placed, p, timeline.currentTime, animate);
       if (hit) {
         dragMode = "image";
         draggedImage = hit;
@@ -513,12 +517,13 @@ export function renderWorkspace(
         return;
       }
       const sel = selectedImage();
-      const overHandle = sel ? hitTestHandle(camera, sel, screen) !== null : false;
+      // Only Scene mode reaches this branch; animation is never applied here.
+      const overHandle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, false) !== null : false;
       canvas.classList.remove("frame-hover");
       canvas.classList.toggle("resize-hover", overHandle);
       canvas.classList.toggle(
         "image-hover",
-        !overHandle && hitTestImage(placed, p) !== null
+        !overHandle && hitTestImage(placed, p, timeline.currentTime, false) !== null
       );
     }
   });

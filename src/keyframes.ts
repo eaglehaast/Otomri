@@ -5,6 +5,7 @@
 
 import type { Vec2 } from "./scene";
 import type { PlacedImage } from "./images";
+import { renderOrigin } from "./render";
 
 export interface Keyframe {
   id: number;
@@ -54,20 +55,22 @@ export function positionAtTime(
   return { x: last.x, y: last.y };
 }
 
-// Insert or update a key at the given time with the current object position.
-// Returns the created/updated key.
+// Insert or update a key at the given time with the object's currently
+// displayed position (interpolated from existing keys + active frame offset),
+// so adding a key between existing ones never teleports the object.
 export function addKeyframe(
   track: PositionTrack,
   img: PlacedImage,
   time: number
 ): Keyframe {
+  const o = renderOrigin(img, time, true);
   const existing = track.keyframes.find((k) => Math.abs(k.time - time) < 1e-6);
   if (existing) {
-    existing.x = img.pos.x;
-    existing.y = img.pos.y;
+    existing.x = o.x;
+    existing.y = o.y;
     return existing;
   }
-  const key: Keyframe = { id: nextKeyframeId(), time, x: img.pos.x, y: img.pos.y };
+  const key: Keyframe = { id: nextKeyframeId(), time, x: o.x, y: o.y };
   track.keyframes.push(key);
   track.keyframes.sort((a, b) => a.time - b.time);
   return key;
