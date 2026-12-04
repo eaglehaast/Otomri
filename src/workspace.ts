@@ -1,7 +1,7 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import { renderScene, hitTestHandle, hitTestPivot } from "./renderer";
-import { hitTestImage, setPivotKeepingDisplay, displayScale } from "./render";
+import { hitTestImage, setPivotKeepingDisplay, displayScale, translateDisplayed } from "./render";
 import {
   PlacedImage,
   Corner,
@@ -295,9 +295,11 @@ export function renderWorkspace(
     onSetKeyCoordinate: (keyId, axis, value) => {
       const img = selectedImage();
       const key = img?.track.keyframes.find((k) => k.id === keyId);
-      if (!key) return;
-      if (axis === "x") key.x = value;
-      else key.y = value;
+      if (!img || !key) return;
+      // Same mechanism as dragging: a scene-space delta applied to the key.
+      const dx = axis === "x" ? value - key.x : 0;
+      const dy = axis === "y" ? value - key.y : 0;
+      translateDisplayed(img, dx, dy, key, true);
       syncUi();
       requestDraw();
     },
@@ -402,6 +404,10 @@ export function renderWorkspace(
   let draggedImage: PlacedImage | null = null;
   let resizeCorner: Corner | null = null;
   let lastPointer: { x: number; y: number } | null = null;
+  // The position keyframe being dragged in Animation mode (body or diamond):
+  // captured at pointerdown so changing the selection mid-drag cannot redirect
+  // the delta to another key.
+  let draggedKey: Keyframe | null = null;
 
   const requestDraw = () => {
     if (raf) return;
@@ -528,6 +534,7 @@ export function renderWorkspace(
     // In Animation mode interaction follows the displayed (interpolated)
     // geometry; in Scene mode there is no animation applied (animate=false).
     const animate = mode === "animation";
+    const key = animate ? selectedKey() : null;
 
     // Priority: corner handles of the selection -> pivot dot -> image body.
     const handle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, animate) : null;
@@ -541,9 +548,19 @@ export function renderWorkspace(
     } else {
       const hit = hitTestImage(placed, p, timeline.currentTime, animate);
       if (hit) {
-        dragMode = "image";
-        draggedImage = hit;
-        selectedId = hit.id;
+        // Dragging moves position data through one mechanism (translateDisplayed):
+        // base coordinates in Scene mode, the selected keyframe's coordinates in
+        // Animation mode. Without a selected position keyframe dragging is disabled.
+        const draggable =
+          !animate || (hit.id === selectedId && key !== null);
+        if (draggable) {
+          dragMode = "image";
+          draggedImage = hit;
+          draggedKey = animate ? key : null; // one mechanism: key delta or base pos delta
+          selectedId = hit.id;
+        } else {
+          dragMode = "none";
+        }
       } else {
         dragMode = "none";
         selectedId = null;
@@ -568,8 +585,12 @@ export function renderWorkspace(
       if (dragMode === "frame") {
         scene.moveFrameBy(dx, dy);
       } else if (dragMode === "image" && draggedImage) {
-        draggedImage.pos.x += dx;
-        draggedImage.pos.y += dy;
+        // Single coordinate-change mechanism for both modes: Scene moves the
+        // base pos; Animation moves the captured keyframe's coordinates.
+        translateDisplayed(draggedImage, dx, dy, draggedKey, mode === "animation");
+        if (mode === "animation") {
+          framesPanel.refresh(placed, selectedId); // sync X/Y inputs with the drag
+        }
       } else if (dragMode === "pivot" && draggedImage) {
         // Move the rotation center without visually shifting the image.
         setPivotKeepingDisplay(draggedImage, pointerScenePos(e), timeline.currentTime, false);
@@ -603,6 +624,7 @@ export function renderWorkspace(
   const endDrag = (e: PointerEvent) => {
     dragMode = "none";
     draggedImage = null;
+    draggedKey = null;
     resizeCorner = null;
     lastPointer = null;
     canvas.classList.remove("frame-dragging", "image-dragging");
@@ -615,23 +637,31 @@ export function renderWorkspace(
   canvas.addEventListener("pointercancel", endDrag);
 
   // --- Keyframe editing in Animation mode ---------------------------------
-  // Drag the diamond to move the selected keyframe's coordinates. The object's
-  // base position (Scene-mode data) is never modified by this.
+  // Drag the diamond to move the selected keyframe's coordinates through the
+  // same translateDisplayed mechanism as body dragging and numeric editing.
+  // The object's base position (Scene-mode data) is never modified by this.
   keyHandle.addEventListener("pointerdown", (e) => {
-    if (mode !== "animation" || !selectedKey()) return;
+    const key = mode === "animation" ? selectedKey() : null;
+    if (!key) return;
     e.preventDefault();
     e.stopPropagation();
     dragMode = "key";
+    draggedKey = key;
     lastPointer = { x: e.clientX, y: e.clientY };
     keyHandle.setPointerCapture(e.pointerId);
   });
   keyHandle.addEventListener("pointermove", (e) => {
     if (dragMode !== "key" || !lastPointer) return;
-    const key = selectedKey();
-    if (!key) return;
+    const img = selectedImage();
+    if (!img || !draggedKey) return;
     const scale = camera.getScale();
-    key.x += (e.clientX - lastPointer.x) / scale;
-    key.y += (e.clientY - lastPointer.y) / scale;
+    translateDisplayed(
+      img,
+      (e.clientX - lastPointer.x) / scale,
+      (e.clientY - lastPointer.y) / scale,
+      draggedKey,
+      true
+    );
     lastPointer = { x: e.clientX, y: e.clientY };
     framesPanel.refresh(placed, selectedId); // sync X/Y inputs with the drag
     requestDraw();
@@ -639,6 +669,7 @@ export function renderWorkspace(
   const endKeyDrag = (e: PointerEvent) => {
     if (dragMode !== "key") return;
     dragMode = "none";
+    draggedKey = null;
     lastPointer = null;
     if (keyHandle.hasPointerCapture(e.pointerId)) {
       keyHandle.releasePointerCapture(e.pointerId);

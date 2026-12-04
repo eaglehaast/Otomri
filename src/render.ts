@@ -8,6 +8,7 @@ import { frameAtTime } from "./frames";
 import { positionAtTime, rotationAtTime, scaleAtTime } from "./keyframes";
 import type { Corner } from "./images";
 import type { Vec2 } from "./scene";
+import type { Keyframe } from "./keyframes";
 
 export const CORNER_LIST: Corner[] = ["nw", "ne", "sw", "se"];
 
@@ -98,6 +99,26 @@ export function displayCornerPos(
     y: corner === "nw" || corner === "ne" ? r.y : r.y + r.h,
   };
   return rotateAround(base, displayPivot(img, t, animate), displayRotation(img, t, animate));
+}
+
+// Shift an object's position by a scene-space delta through the single
+// coordinate-change mechanism used by both dragging and numeric editing:
+// Scene mode (animate=false) moves the base pos; Animation mode moves the
+// coordinates of the given selected position keyframe (no key -> no move).
+export function translateDisplayed(
+  img: PlacedImage,
+  dx: number,
+  dy: number,
+  key: Keyframe | null,
+  animate: boolean
+): void {
+  if (!animate) {
+    img.pos = { x: img.pos.x + dx, y: img.pos.y + dy };
+    return;
+  }
+  if (!key) return; // dragging requires a selected position keyframe
+  key.x += dx;
+  key.y += dy;
 }
 
 // Move the pivot so the rotated image stays visually in place: the pre-rotation
