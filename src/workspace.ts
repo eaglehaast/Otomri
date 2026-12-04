@@ -1,3 +1,32 @@
+import { Scene } from "./scene";
+import { Camera } from "./camera";
+import { renderScene, hitTestHandle } from "./renderer";
+import {
+  PlacedImage,
+  Corner,
+  importImages,
+  hitTestImage,
+  placeNewImages,
+  duplicateImage,
+  resizeImagePreservingAspect,
+} from "./images";
+import { createLayersPanel } from "./layers";
+import { createFramesPanel } from "./frames-ui";
+import { Timeline } from "./timeline";
+import { createTimelineUI } from "./timeline-ui";
+import { makeFrame, moveFrame, removeFrame } from "./frames";
+import type { Keyframe } from "./keyframes";
+import {
+  addKeyframe,
+  moveKeyframeToTime,
+  removeKeyframe,
+} from "./keyframes";
+
+const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
+
+// Workspace interaction modes. All share the same Scene/Camera/images state.
+type Mode = "scene" | "camera" | "animation";
+
 export function renderWorkspace(
   technique: string,
   onBackToMenu: () => void
@@ -11,18 +40,645 @@ export function renderWorkspace(
   const backButton = document.createElement("button");
   backButton.className = "back-button";
   backButton.type = "button";
-  backButton.textContent = "← Main Menu";
+  backButton.textContent = "\u2190 Main Menu";
   backButton.addEventListener("click", onBackToMenu);
 
   const title = document.createElement("h2");
   title.className = "workspace-title";
   title.textContent = technique;
 
-  header.append(backButton, title);
+  const addImageButton = document.createElement("button");
+  addImageButton.className = "add-image-button";
+  addImageButton.type = "button";
+  addImageButton.textContent = "Add Image";
 
-  const canvas = document.createElement("main");
-  canvas.className = "canvas";
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.accept = "image/png,image/jpeg,image/webp";
+  fileInput.multiple = true;
+  fileInput.className = "hidden-file-input";
 
-  root.append(header, canvas);
+  // Shared loader: decodes accepted files and returns ready placed images.
+  const loadFiles = async (files: File[]): Promise<PlacedImage[] | null> => {
+    if (files.length === 0) return null;
+    try {
+      return await importImages(files);
+    } catch (err) {
+      console.error(err);
+      return null;
+    }
+  };
+
+  let frameFileMode = false; // when true, the picker adds frames to the selection
+
+  fileInput.addEventListener("change", async () => {
+    const files = Array.from(fileInput.files ?? []);
+    fileInput.value = "";
+    if (files.length === 0) return;
+
+    const images = await loadFiles(files);
+    if (!images) return;
+
+    if (frameFileMode) {
+      frameFileMode = false;
+      const img = selectedImage();
+      if (!img) return;
+      for (const created of images) {
+        // Reuse the decoded source; new states go last in the sequence.
+        img.anim.frames.push(makeFrame(created.source));
+      }
+      syncUi();
+      requestDraw();
+      return;
+    }
+
+    const startCount = placed.length;
+    placed.push(...images);
+    placeNewImages(placed, scene, startCount);
+    if (images.length > 0) {
+      selectedId = images[images.length - 1].id;
+    }
+    syncUi();
+    requestDraw();
+  });
+
+  const duplicateButton = document.createElement("button");
+  duplicateButton.className = "duplicate-button";
+  duplicateButton.type = "button";
+  duplicateButton.textContent = "Duplicate";
+  duplicateButton.disabled = true;
+
+  // Mode switcher: Scene (image editing) / Camera (frame positioning).
+  const modeGroup = document.createElement("div");
+  modeGroup.className = "mode-switch";
+  modeGroup.setAttribute("role", "group");
+  modeGroup.setAttribute("aria-label", "Workspace mode");
+
+  const sceneModeButton = document.createElement("button");
+  sceneModeButton.type = "button";
+  sceneModeButton.className = "mode-button";
+  sceneModeButton.textContent = "Scene";
+
+  const cameraModeButton = document.createElement("button");
+  cameraModeButton.type = "button";
+  cameraModeButton.className = "mode-button";
+  cameraModeButton.textContent = "Camera";
+
+  const animationModeButton = document.createElement("button");
+  animationModeButton.type = "button";
+  animationModeButton.className = "mode-button";
+  animationModeButton.textContent = "Animation";
+
+  modeGroup.append(sceneModeButton, cameraModeButton, animationModeButton);
+
+  header.append(
+    backButton,
+    title,
+    modeGroup,
+    addImageButton,
+    duplicateButton,
+    fileInput
+  );
+
+  const body = document.createElement("div");
+  body.className = "workspace-body";
+
+  // Left column: canvas on top, timeline strip below (Animation mode only).
+  const canvasColumn = document.createElement("div");
+  canvasColumn.className = "canvas-column";
+
+  const viewport = document.createElement("main");
+  viewport.className = "canvas";
+
+  const canvas = document.createElement("canvas");
+  canvas.className = "stage-canvas";
+
+  // Overlay for keyframe coordinate editing: a small diamond handle placed at
+  // the selected keyframe's stored coordinates (Animation mode only).
+  const keyOverlay = document.createElement("div");
+  keyOverlay.className = "key-overlay";
+  const keyHandle = document.createElement("div");
+  keyHandle.className = "key-handle";
+  keyOverlay.append(keyHandle);
+
+  viewport.append(canvas, keyOverlay);
+
+  canvasColumn.append(viewport);
+  body.append(canvasColumn);
+
+  // Right column: Layers always; Frames panel additionally in Animation mode.
+  const sidePanels = document.createElement("div");
+  sidePanels.className = "side-panels";
+  root.append(header, body);
+
+  const scene = new Scene(3840, 3840, 1080, 1920);
+  const camera = new Camera();
+  const timeline = new Timeline(); // shared playback clock (camera/objects/effects)
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+  const placed: PlacedImage[] = [];
+  let selectedId: number | null = null;
+  let mode: Mode = "scene"; // Scene is active by default
+
+  const setMode = (next: Mode) => {
+    if (mode === next) return;
+    mode = next;
+    // Objects, their parameters, layer order and frame position are untouched:
+    // all modes operate on the same shared scene state.
+    syncUi();
+    requestDraw();
+  };
+
+  sceneModeButton.addEventListener("click", () => setMode("scene"));
+  cameraModeButton.addEventListener("click", () => setMode("camera"));
+  animationModeButton.addEventListener("click", () => setMode("animation"));
+
+  const selectedImage = (): PlacedImage | null =>
+    placed.find((i) => i.id === selectedId) ?? null;
+
+  // Selected position keyframe of the currently selected object (Animation mode).
+  let selectedKeyId: number | null = null;
+  const selectedKey = (): Keyframe | null => {
+    if (selectedKeyId === null) return null;
+    return selectedImage()?.track.keyframes.find((k) => k.id === selectedKeyId) ?? null;
+  };
+  const selectKeyframe = (keyId: number | null) => {
+    selectedKeyId = keyId;
+    syncUi();
+    requestDraw();
+  };
+
+  const layersPanel = createLayersPanel({
+    onSelect: (id) => {
+      selectedId = id;
+      syncUi();
+      requestDraw();
+    },
+    onReorder: (from, to) => {
+      const [img] = placed.splice(from, 1);
+      if (img) placed.splice(to, 0, img);
+      syncUi();
+      requestDraw();
+    },
+  });
+
+  // Frames panel: sequence editor for the object selected in Layers.
+  const framesPanel = createFramesPanel({
+    onAddFrame: () => {
+      frameFileMode = true;
+      fileInput.click(); // reuse the existing import mechanism
+    },
+    onSetDuration: (frameIndex, ms) => {
+      const img = selectedImage();
+      const frame = img?.anim.frames[frameIndex];
+      if (!frame) return;
+      frame.durationMs = ms;
+      syncUi();
+      requestDraw();
+    },
+    onSetOffset: (frameIndex, axis, value) => {
+      const img = selectedImage();
+      const frame = img?.anim.frames[frameIndex];
+      if (!frame) return;
+      if (axis === "x") frame.offsetX = value;
+      else frame.offsetY = value;
+      syncUi();
+      requestDraw();
+    },
+    onReorder: (from, to) => {
+      const img = selectedImage();
+      if (!img) return;
+      moveFrame(img.anim, from, to);
+      syncUi();
+      requestDraw();
+    },
+    onRemove: (frameIndex) => {
+      const img = selectedImage();
+      if (!img || img.anim.frames.length <= 1) return;
+      removeFrame(img.anim, frameIndex);
+      syncUi();
+      requestDraw();
+    },
+    onToggleLoop: () => {
+      const img = selectedImage();
+      if (!img) return;
+      img.anim.loop = !img.anim.loop;
+      syncUi();
+      requestDraw();
+    },
+    // Position keyframes of the selected object.
+    onAddKeyframe: () => {
+      const img = selectedImage();
+      if (!img) return;
+      const key = addKeyframe(img.track, img, timeline.currentTime);
+      selectedKeyId = null; // a new key is stored at the base position
+      selectKeyframe(key.id);
+    },
+    onSelectKeyframe: (keyId) => {
+      selectKeyframe(keyId);
+    },
+    onSetKeyCoordinate: (keyId, axis, value) => {
+      const img = selectedImage();
+      const key = img?.track.keyframes.find((k) => k.id === keyId);
+      if (!key) return;
+      if (axis === "x") key.x = value;
+      else key.y = value;
+      syncUi();
+      requestDraw();
+    },
+    onRemoveKeyframe: (keyId) => {
+      const img = selectedImage();
+      if (!img) return;
+      removeKeyframe(img.track, keyId);
+      if (selectedKeyId === keyId) selectKeyframe(null);
+      else syncUi();
+      requestDraw();
+    },
+  });
+
+  sidePanels.append(layersPanel.element, framesPanel.element);
+  body.append(sidePanels);
+
+  // Single point of truth for selection/mode-dependent UI (buttons + list highlight).
+  const syncUi = () => {
+    const animating = mode === "animation";
+    const editable = mode === "scene";
+    duplicateButton.disabled = !editable || selectedImage() === null;
+    addImageButton.disabled = !editable;
+    sceneModeButton.classList.toggle("active", mode === "scene");
+    cameraModeButton.classList.toggle("active", mode === "camera");
+    animationModeButton.classList.toggle("active", mode === "animation");
+    timelineUI.element.style.display = animating ? "" : "none";
+    framesPanel.element.style.display = animating ? "" : "none";
+    layersPanel.refresh(placed, editable ? selectedId : null);
+    framesPanel.refresh(placed, animating ? selectedId : null);
+    framesPanel.setSelectedKey(selectedKeyId);
+    if (!animating) keyOverlay.style.display = "none";
+    else requestDraw(); // overlay (ghost + diamond) is rebuilt inside draw()
+  };
+
+  // Timeline strip lives below the canvas, visible in Animation mode only.
+  const timelineUI = createTimelineUI(timeline);
+  canvasColumn.append(timelineUI.element);
+
+  duplicateButton.addEventListener("click", () => {
+    const img = selectedImage();
+    if (!img) return;
+    const copy = duplicateImage(img);
+    placed.push(copy); // duplicates go above existing images
+    selectedId = copy.id;
+    syncUi();
+    requestDraw();
+  });
+
+  let raf = 0;
+  type DragMode = "none" | "frame" | "image" | "resize" | "key";
+  let dragMode: DragMode = "none";
+  let draggedImage: PlacedImage | null = null;
+  let resizeCorner: Corner | null = null;
+  let lastPointer: { x: number; y: number } | null = null;
+
+  const requestDraw = () => {
+    if (raf) return;
+    raf = requestAnimationFrame(drawFrame);
+  };
+
+  // Single rAF loop: advances the wall-clock-based timeline every frame, so
+  // playback speed is independent of performance / refresh rate.
+  const drawFrame = (now: number) => {
+    raf = 0;
+    timeline.tick(now);
+    draw();
+    if (timeline.playing) {
+      raf = requestAnimationFrame(drawFrame);
+    }
+  };
+
+  const unsubscribeTimeline = timeline.subscribe(() => {
+    if (mode === "animation") requestDraw();
+  });
+
+  const draw = () => {
+    if (!ctx) return;
+    const rect = viewport.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.floor(rect.width));
+    const h = Math.max(1, Math.floor(rect.height));
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+    }
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    camera.fit(scene, w, h);
+
+    const animating = mode === "animation"; // keyframes apply only while animating
+    const selId = animating || mode === "scene" ? selectedId : null;
+    renderScene(
+      ctx,
+      scene,
+      camera,
+      w,
+      h,
+      placed,
+      selId,
+      mode !== "scene", // frame + dimming are hidden in Scene mode
+      timeline.currentTime, // shared clock drives per-object frame selection
+      animating // positional keyframes apply only while animating
+    );
+
+    // Selected keyframe: ghost outline at its stored coordinates + draggable diamond.
+    const img = animating ? selectedImage() : null;
+    const key = animating ? selectedKey() : null;
+    const scale = camera.getScale();
+    for (const el of Array.from(keyOverlay.children)) {
+      if (el !== keyHandle) el.remove();
+    }
+    if (img && key) {
+      const ktl = camera.sceneToScreen({ x: key.x, y: key.y });
+      const ghost = document.createElement("div");
+      ghost.className = "key-ghost";
+      ghost.style.left = `${ktl.x}px`;
+      ghost.style.top = `${ktl.y}px`;
+      ghost.style.width = `${img.width * scale}px`;
+      ghost.style.height = `${img.height * scale}px`;
+      keyOverlay.append(ghost);
+      keyOverlay.style.display = "";
+      keyHandle.style.display = "";
+      keyHandle.style.left = `${ktl.x}px`;
+      keyHandle.style.top = `${ktl.y}px`;
+    } else {
+      keyOverlay.style.display = "none";
+      keyHandle.style.display = "none";
+    }
+
+    bindTimelineTrack();
+    renderKeyMarkers();
+  };
+
+  const pointerScenePos = (e: PointerEvent) => {
+    const rect = canvas.getBoundingClientRect();
+    return camera.screenToScene({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+  };
+
+  const pointerScreenPos = (e: PointerEvent) => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
+  // Distance in screen px from a point to the frame border.
+  const distanceToFrameBorder = (screen: { x: number; y: number }): number => {
+    const r = scene.frameRect();
+    const tl = camera.sceneToScreen({ x: r.x, y: r.y });
+    const fw = r.w * camera.getScale();
+    const fh = r.h * camera.getScale();
+    const dx = Math.max(tl.x - screen.x, 0, screen.x - (tl.x + fw));
+    const dy = Math.max(tl.y - screen.y, 0, screen.y - (tl.y + fh));
+    return Math.hypot(dx, dy);
+  };
+
+  addImageButton.addEventListener("click", () => fileInput.click());
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!ctx) return;
+    const p = pointerScenePos(e);
+    const screen = pointerScreenPos(e);
+
+    if (mode === "camera") {
+      // Camera mode: only the frame moves; images are not selectable.
+      if (distanceToFrameBorder(screen) <= FRAME_EDGE_HIT) {
+        dragMode = "frame";
+        lastPointer = { x: e.clientX, y: e.clientY };
+        canvas.setPointerCapture(e.pointerId);
+        canvas.classList.add("frame-dragging");
+        requestDraw();
+      }
+      return;
+    }
+
+    const sel = selectedImage();
+
+    // Priority: corner handles of the selection -> image body.
+    const handle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, mode === "animation") : null;
+    if (handle) {
+      dragMode = "resize";
+      draggedImage = sel;
+      resizeCorner = handle;
+    } else {
+      const hit = hitTestImage(placed, p);
+      if (hit) {
+        dragMode = "image";
+        draggedImage = hit;
+        selectedId = hit.id;
+      } else {
+        dragMode = "none";
+        selectedId = null;
+      }
+    }
+
+    if (dragMode !== "none") {
+      lastPointer = { x: e.clientX, y: e.clientY };
+      canvas.setPointerCapture(e.pointerId);
+    }
+    canvas.classList.toggle("image-dragging", dragMode === "image");
+    syncUi();
+    requestDraw();
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!ctx) return;
+    if (dragMode !== "none" && lastPointer) {
+      const scale = camera.getScale();
+      const dx = (e.clientX - lastPointer.x) / scale;
+      const dy = (e.clientY - lastPointer.y) / scale;
+      if (dragMode === "frame") {
+        scene.moveFrameBy(dx, dy);
+      } else if (dragMode === "image" && draggedImage) {
+        draggedImage.pos.x += dx;
+        draggedImage.pos.y += dy;
+      } else if (dragMode === "resize" && draggedImage && resizeCorner) {
+        resizeImagePreservingAspect(draggedImage, resizeCorner, pointerScenePos(e));
+      }
+      lastPointer = { x: e.clientX, y: e.clientY };
+      requestDraw();
+    } else {
+      const p = pointerScenePos(e);
+      const screen = pointerScreenPos(e);
+      if (mode !== "scene") {
+        // Camera / Animation modes: only the frame border reacts to the pointer.
+        const nearBorder = distanceToFrameBorder(screen) <= FRAME_EDGE_HIT;
+        canvas.classList.remove("resize-hover", "image-hover");
+        canvas.classList.toggle("frame-hover", nearBorder);
+        return;
+      }
+      const sel = selectedImage();
+      const overHandle = sel ? hitTestHandle(camera, sel, screen) !== null : false;
+      canvas.classList.remove("frame-hover");
+      canvas.classList.toggle("resize-hover", overHandle);
+      canvas.classList.toggle(
+        "image-hover",
+        !overHandle && hitTestImage(placed, p) !== null
+      );
+    }
+  });
+
+  const endDrag = (e: PointerEvent) => {
+    dragMode = "none";
+    draggedImage = null;
+    resizeCorner = null;
+    lastPointer = null;
+    canvas.classList.remove("frame-dragging", "image-dragging");
+    if (canvas.hasPointerCapture(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+
+  // --- Keyframe editing in Animation mode ---------------------------------
+  // Drag the diamond to move the selected keyframe's coordinates. The object's
+  // base position (Scene-mode data) is never modified by this.
+  keyHandle.addEventListener("pointerdown", (e) => {
+    if (mode !== "animation" || !selectedKey()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragMode = "key";
+    lastPointer = { x: e.clientX, y: e.clientY };
+    keyHandle.setPointerCapture(e.pointerId);
+  });
+  keyHandle.addEventListener("pointermove", (e) => {
+    if (dragMode !== "key" || !lastPointer) return;
+    const key = selectedKey();
+    if (!key) return;
+    const scale = camera.getScale();
+    key.x += (e.clientX - lastPointer.x) / scale;
+    key.y += (e.clientY - lastPointer.y) / scale;
+    lastPointer = { x: e.clientX, y: e.clientY };
+    framesPanel.refresh(placed, selectedId); // sync X/Y inputs with the drag
+    requestDraw();
+  });
+  const endKeyDrag = (e: PointerEvent) => {
+    if (dragMode !== "key") return;
+    dragMode = "none";
+    lastPointer = null;
+    if (keyHandle.hasPointerCapture(e.pointerId)) {
+      keyHandle.releasePointerCapture(e.pointerId);
+    }
+  };
+  keyHandle.addEventListener("pointerup", endKeyDrag);
+  keyHandle.addEventListener("pointercancel", endKeyDrag);
+
+  // Timeline markers of the selected object: click seeks, horizontal drag
+  // moves the keyframe in time (coordinates stay unchanged).
+  let timelineTrackEl: HTMLElement | null = null;
+  let draggedTimelineKey: Keyframe | null = null;
+
+  const timelineTimeFromX = (clientX: number): number => {
+    if (!timelineTrackEl) return timeline.currentTime;
+    const rect = timelineTrackEl.getBoundingClientRect();
+    const frac = Math.min(Math.max(0, (clientX - rect.left) / rect.width), 1);
+    return frac * timeline.duration;
+  };
+
+  const onTimelinePointerDown = (e: PointerEvent) => {
+    if (mode !== "animation") return;
+    const img = selectedImage();
+    if (!img) return;
+    const marker = (e.target as HTMLElement | null)?.closest?.("[data-key-id]") as HTMLElement | null;
+    timeline.seek(timelineTimeFromX(e.clientX));
+    if (marker) {
+      const key = img.track.keyframes.find((k) => k.id === Number(marker.dataset.keyId));
+      if (key) {
+        draggedTimelineKey = key;
+        selectKeyframe(key.id);
+        timelineTrackEl?.setPointerCapture(e.pointerId);
+      }
+    }
+  };
+  const onTimelinePointerMove = (e: PointerEvent) => {
+    if (!draggedTimelineKey || !timelineTrackEl) return;
+    if (!timelineTrackEl.hasPointerCapture(e.pointerId)) return;
+    moveKeyframeToTime(selectedImage()!.track, draggedTimelineKey, timelineTimeFromX(e.clientX), timeline.duration);
+    framesPanel.refresh(placed, selectedId); // sync the time label while dragging
+    requestDraw();
+  };
+  const onTimelinePointerUp = (e: PointerEvent) => {
+    draggedTimelineKey = null;
+    if (timelineTrackEl?.hasPointerCapture(e.pointerId)) {
+      timelineTrackEl.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const bindTimelineTrack = () => {
+    const el = timelineUI.element.querySelector(".timeline-track") as HTMLElement | null;
+    if (el === timelineTrackEl || !el) return;
+    if (timelineTrackEl) {
+      timelineTrackEl.removeEventListener("pointerdown", onTimelinePointerDown);
+      timelineTrackEl.removeEventListener("pointermove", onTimelinePointerMove);
+      timelineTrackEl.removeEventListener("pointerup", onTimelinePointerUp);
+      timelineTrackEl.removeEventListener("pointercancel", onTimelinePointerUp);
+    }
+    timelineTrackEl = el;
+    timelineTrackEl.addEventListener("pointerdown", onTimelinePointerDown);
+    timelineTrackEl.addEventListener("pointermove", onTimelinePointerMove);
+    timelineTrackEl.addEventListener("pointerup", onTimelinePointerUp);
+    timelineTrackEl.addEventListener("pointercancel", onTimelinePointerUp);
+  };
+  bindTimelineTrack();
+
+  // Render keyframe markers of the selected object inside the timeline track.
+  const renderKeyMarkers = () => {
+    if (!timelineTrackEl) return;
+    for (const old of Array.from(timelineTrackEl.querySelectorAll(".key-marker"))) {
+      old.remove();
+    }
+    const img = mode === "animation" ? selectedImage() : null;
+    if (!img) return;
+    for (const key of img.track.keyframes) {
+      const marker = document.createElement("div");
+      marker.className = "key-marker";
+      if (key.id === selectedKeyId) marker.classList.add("selected");
+      marker.dataset.keyId = String(key.id);
+      marker.style.left = `${(key.time / timeline.duration) * 100}%`;
+      marker.title = `Keyframe at ${parseFloat(key.time.toFixed(2))}s`;
+      timelineTrackEl.append(marker);
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Delete" || selectedId === null) return;
+    if (mode !== "scene") return; // deletion is disabled in Camera/Animation modes
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+      return;
+    }
+    const idx = placed.findIndex((i) => i.id === selectedId);
+    if (idx !== -1) placed.splice(idx, 1);
+    selectedId = null;
+    syncUi();
+    requestDraw();
+  };
+  window.addEventListener("keydown", onKeyDown);
+
+  const resizeObserver = new ResizeObserver(requestDraw);
+  resizeObserver.observe(viewport);
+
+  requestDraw();
+
+  // Cleanup when the workspace is removed from the DOM.
+  const observer = new MutationObserver(() => {
+    if (!document.body.contains(root)) {
+      resizeObserver.disconnect();
+      window.removeEventListener("keydown", onKeyDown);
+      unsubscribeTimeline();
+      timelineUI.destroy();
+      if (raf) cancelAnimationFrame(raf);
+      observer.disconnect();
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+
   return root;
 }

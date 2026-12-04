@@ -113,9 +113,490 @@ body {
   font-weight: 500;
 }
 
+.add-image-button {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  color: var(--bg);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.add-image-button:hover {
+  filter: brightness(0.9);
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.stage-canvas {
+  display: block;
+}
+
+.stage-canvas.frame-hover,
+.stage-canvas.frame-dragging {
+  cursor: grab;
+}
+
+.stage-canvas.frame-dragging {
+  cursor: grabbing;
+}
+
+.stage-canvas.image-hover {
+  cursor: move;
+}
+
+.stage-canvas.image-dragging {
+  cursor: grabbing;
+}
+
+/* Workspace body: canvas + layers panel */
+
+.workspace-body {
+  display: flex;
+  gap: 1.5rem;
+  flex: 1;
+  min-height: 0;
+}
+
 .canvas {
   flex: 1;
+}
+
+.duplicate-button {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.duplicate-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.duplicate-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.layers-panel {
+  width: 220px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
+  padding: 0.75rem;
+  overflow: hidden;
+}
+
+.layers-heading {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.layers-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.layer-row:hover {
+  background: rgba(214, 218, 225, 0.05);
+}
+
+.layer-row.selected {
+  border-color: #7fb3ff;
+  background: rgba(127, 179, 255, 0.1);
+}
+
+.layer-row.dragging {
+  opacity: 0.5;
+}
+
+.layer-row.drop-above {
+  box-shadow: inset 0 2px 0 #7fb3ff;
+}
+
+.layer-row.drop-below {
+  box-shadow: inset 0 -2px 0 #7fb3ff;
+}
+
+.layer-thumb {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.layer-name {
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-canvas.resize-hover {
+  cursor: nwse-resize;
+}
+
+.mode-switch {
+  margin-left: auto;
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.mode-button {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.mode-button:hover {
+  color: var(--accent);
+}
+
+.mode-button.active {
+  color: var(--bg);
+  background: var(--accent);
+}
+
+.canvas-column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Timeline (Animation mode) */
+
+.timeline-panel {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+}
+
+.timeline-controls {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.timeline-button {
+  padding: 0.35rem 0.7rem;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.timeline-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.timeline-button.active {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.timeline-track {
+  position: relative;
+  flex: 1;
+  height: 34px;
+  min-width: 120px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: none;
+  overflow: hidden;
+}
+
+.timeline-ruler {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.timeline-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #7fb3ff;
+  pointer-events: none;
+}
+
+.timeline-duration {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.timeline-duration input {
+  width: 70px;
+  padding: 0.3rem 0.45rem;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.timeline-readout {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.add-image-button {
+  margin-left: 1rem;
+}
+
+.add-image-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  filter: none;
+}
+
+/* Frames panel (Animation mode) */
+.side-panels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  flex-shrink: 0;
+  min-height: 0;
+}
+
+.frames-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.frames-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.frames-loop {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.frames-add-button {
+  padding: 0.35rem 0.6rem;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.frames-add-button:hover {
+  border-color: #7fb3ff;
+}
+
+.frames-list {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.frame-row {
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.4rem;
+}
+
+.frame-num {
+  width: 1.2em;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.frame-fields {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.frame-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.frame-duration,
+.frame-offset {
+  width: 52px;
+  padding: 0.15rem 0.3rem;
+  font-size: 0.78rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.frame-remove {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  line-height: 1;
+  font-size: 1rem;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.frame-remove:hover:not(:disabled) {
+  color: #ff9c9c;
+  border-color: #ff9c9c;
+}
+
+.frame-remove:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.frames-info {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* --- Keyframe markers on the timeline track (Animation mode) ----------- */
+
+.timeline-track-content {
+  position: absolute;
+  inset: 0;
+  pointer-events: none; /* clicks fall through to the track (seek) */
+}
+
+.key-marker {
+  position: absolute;
+  top: 4px;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  background: #f2c14e;
+  border: 1px solid #0d0f12;
+  transform: rotate(45deg);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.key-marker:hover {
+  background: #ffd97a;
+}
+
+.key-marker.selected {
+  background: #7fb3ff;
+}
+
+.key-marker.dragging {
+  cursor: grabbing;
+}
+
+/* Keyframe overlay in Animation mode (canvas coordinates) */
+.key-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.key-ghost {
+  position: absolute;
+  border: 1px dashed rgba(242, 193, 78, 0.85);
+  background: rgba(242, 193, 78, 0.06);
+  pointer-events: none;
+}
+
+.key-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  background: #f2c14e;
+  border: 1px solid #0d0f12;
+  transform: rotate(45deg);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.key-handle:active {
+  cursor: grabbing;
+}
+
+.keys-list .key-row.selected {
+  outline: 1px solid #7fb3ff;
 }
