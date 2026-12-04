@@ -2,6 +2,8 @@
 // Positions are stored in scene coordinates. Rendering-independent helpers only.
 
 import type { Scene, Vec2 } from "./scene";
+import type { FrameSequence } from "./frames";
+import { createSequence, makeFrame, nextFrameId } from "./frames";
 
 export interface ImageSource {
   element: HTMLImageElement;
@@ -16,6 +18,7 @@ export interface PlacedImage {
   pos: Vec2; // top-left corner in scene coordinates
   width: number; // display size in scene units (scale changes this only)
   height: number;
+  anim: FrameSequence; // frame sequence; the original image is its first state
 }
 
 let nextId = 1;
@@ -59,6 +62,7 @@ export async function importImages(files: File[]): Promise<PlacedImage[]> {
       pos: { x: 0, y: 0 },
       width: source.naturalWidth,
       height: source.naturalHeight,
+      anim: createSequence(makeFrame(source)), // original image = first state
     };
   });
 }
@@ -71,6 +75,12 @@ export function duplicateImage(img: PlacedImage): PlacedImage {
     pos: { x: img.pos.x + 120, y: img.pos.y + 120 },
     width: img.width,
     height: img.height,
+    // Same frame sources and settings, but an independent sequence object so
+    // later frame edits on one copy don't affect the other.
+    anim: {
+      loop: img.anim.loop,
+      frames: img.anim.frames.map((f) => ({ ...f, id: nextFrameId() })),
+    },
   };
 }
 

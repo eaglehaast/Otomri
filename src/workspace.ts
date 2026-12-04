@@ -11,8 +11,10 @@ import {
   resizeImagePreservingAspect,
 } from "./images";
 import { createLayersPanel } from "./layers";
+import { createFramesPanel } from "./frames-ui";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
+import { makeFrame, moveFrame, removeFrame } from "./frames";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
 
@@ -49,23 +51,49 @@ export function renderWorkspace(
   fileInput.accept = "image/png,image/jpeg,image/webp";
   fileInput.multiple = true;
   fileInput.className = "hidden-file-input";
+
+  // Shared loader: decodes accepted files and returns ready placed images.
+  const loadFiles = async (files: File[]): Promise<PlacedImage[] | null> => {
+    if (files.length === 0) return null;
+    try {
+      return await importImages(files);
+    } catch (err) {
+      console.error(err);
+      return null;
+    }
+  };
+
+  let frameFileMode = false; // when true, the picker adds frames to the selection
+
   fileInput.addEventListener("change", async () => {
     const files = Array.from(fileInput.files ?? []);
     fileInput.value = "";
     if (files.length === 0) return;
-    try {
-      const images = await importImages(files);
-      const startCount = placed.length;
-      placed.push(...images);
-      placeNewImages(placed, scene, startCount);
-      if (images.length > 0) {
-        selectedId = images[images.length - 1].id;
+
+    const images = await loadFiles(files);
+    if (!images) return;
+
+    if (frameFileMode) {
+      frameFileMode = false;
+      const img = selectedImage();
+      if (!img) return;
+      for (const created of images) {
+        // Reuse the decoded source; new states go last in the sequence.
+        img.anim.frames.push(makeFrame(created.source));
       }
       syncUi();
       requestDraw();
-    } catch (err) {
-      console.error(err);
+      return;
     }
+
+    const startCount = placed.length;
+    placed.push(...images);
+    placeNewImages(placed, scene, startCount);
+    if (images.length > 0) {
+      selectedId = images[images.length - 1].id;
+    }
+    syncUi();
+    requestDraw();
   });
 
   const duplicateButton = document.createElement("button");
@@ -122,6 +150,10 @@ export function renderWorkspace(
 
   canvasColumn.append(viewport);
   body.append(canvasColumn);
+
+  // Right column: Layers always; Frames panel additionally in Animation mode.
+  const sidePanels = document.createElement("div");
+  sidePanels.className = "side-panels";
   root.append(header, body);
 
   const scene = new Scene(3840, 3840, 1080, 1920);
@@ -162,7 +194,55 @@ export function renderWorkspace(
       requestDraw();
     },
   });
-  body.append(layersPanel.element);
+
+  // Frames panel: sequence editor for the object selected in Layers.
+  const framesPanel = createFramesPanel({
+    onAddFrame: () => {
+      frameFileMode = true;
+      fileInput.click(); // reuse the existing import mechanism
+    },
+    onSetDuration: (frameIndex, ms) => {
+      const img = selectedImage();
+      const frame = img?.anim.frames[frameIndex];
+      if (!frame) return;
+      frame.durationMs = ms;
+      syncUi();
+      requestDraw();
+    },
+    onSetOffset: (frameIndex, axis, value) => {
+      const img = selectedImage();
+      const frame = img?.anim.frames[frameIndex];
+      if (!frame) return;
+      if (axis === "x") frame.offsetX = value;
+      else frame.offsetY = value;
+      syncUi();
+      requestDraw();
+    },
+    onReorder: (from, to) => {
+      const img = selectedImage();
+      if (!img) return;
+      moveFrame(img.anim, from, to);
+      syncUi();
+      requestDraw();
+    },
+    onRemove: (frameIndex) => {
+      const img = selectedImage();
+      if (!img || img.anim.frames.length <= 1) return;
+      removeFrame(img.anim, frameIndex);
+      syncUi();
+      requestDraw();
+    },
+    onToggleLoop: () => {
+      const img = selectedImage();
+      if (!img) return;
+      img.anim.loop = !img.anim.loop;
+      syncUi();
+      requestDraw();
+    },
+  });
+
+  sidePanels.append(layersPanel.element, framesPanel.element);
+  body.append(sidePanels);
 
   // Single point of truth for selection/mode-dependent UI (buttons + list highlight).
   const syncUi = () => {
@@ -173,7 +253,9 @@ export function renderWorkspace(
     cameraModeButton.classList.toggle("active", mode === "camera");
     animationModeButton.classList.toggle("active", mode === "animation");
     timelineUI.element.style.display = mode === "animation" ? "" : "none";
+    framesPanel.element.style.display = mode === "animation" ? "" : "none";
     layersPanel.refresh(placed, editable ? selectedId : null);
+    framesPanel.refresh(placed, mode === "animation" ? selectedId : null);
   };
 
   // Timeline strip lives below the canvas, visible in Animation mode only.
@@ -239,7 +321,8 @@ export function renderWorkspace(
       h,
       placed,
       mode === "scene" ? selectedId : null,
-      mode !== "scene" // frame + dimming are hidden in Scene mode
+      mode !== "scene", // frame + dimming are hidden in Scene mode
+      timeline.currentTime // shared clock drives per-object frame selection
     );
   };
 

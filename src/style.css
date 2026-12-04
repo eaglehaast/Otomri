@@ -418,3 +418,118 @@ body {
   cursor: default;
   filter: none;
 }
+
+/* Frames panel (Animation mode) */
+.side-panels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  flex-shrink: 0;
+  min-height: 0;
+}
+
+.frames-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.frames-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.frames-loop {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.frames-add-button {
+  padding: 0.35rem 0.6rem;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.frames-add-button:hover {
+  border-color: #7fb3ff;
+}
+
+.frames-list {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.frame-row {
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.4rem;
+}
+
+.frame-num {
+  width: 1.2em;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.frame-fields {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.frame-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.frame-duration,
+.frame-offset {
+  width: 52px;
+  padding: 0.15rem 0.3rem;
+  font-size: 0.78rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.frame-remove {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  line-height: 1;
+  font-size: 1rem;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.frame-remove:hover:not(:disabled) {
+  color: #ff9c9c;
+  border-color: #ff9c9c;
+}
+
+.frame-remove:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.frames-info {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}

@@ -5,6 +5,7 @@ import { Scene } from "./scene";
 import { Camera } from "./camera";
 import type { PlacedImage } from "./images";
 import { CORNERS, cornerPos } from "./images";
+import { frameAtTime } from "./frames";
 
 const HANDLE_SIZE = 9; // screen px: square corner marker side
 export const HANDLE_HIT = 10; // screen px: grab radius around a corner marker
@@ -17,7 +18,8 @@ export function renderScene(
   viewportH: number,
   images: PlacedImage[] = [],
   selectedId: number | null = null,
-  showFrame = true
+  showFrame = true,
+  time = 0 // shared scene time (seconds) used to resolve animated frames
 ): void {
   ctx.clearRect(0, 0, viewportW, viewportH);
 
@@ -55,9 +57,15 @@ export function renderScene(
   ctx.rect(origin.x, origin.y, sw, sh);
   ctx.clip();
   for (const img of images) {
-    const tl = camera.sceneToScreen(img.pos);
+    // Resolve the frame active at the shared scene time; objects with a single
+    // frame (no animation) always render their original image, unmoved.
+    const frame = frameAtTime(img.anim, time) ?? { source: img.source, offsetX: 0, offsetY: 0 };
+    const tl = camera.sceneToScreen({
+      x: img.pos.x + frame.offsetX,
+      y: img.pos.y + frame.offsetY,
+    });
     ctx.drawImage(
-      img.source.element,
+      frame.source.element,
       tl.x,
       tl.y,
       img.width * scale,
