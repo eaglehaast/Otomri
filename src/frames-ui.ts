@@ -6,7 +6,7 @@
 import type { PlacedImage } from "./images";
 import type { FrameSequence } from "./frames";
 import { sequenceDurationMs } from "./frames";
-import type { Keyframe } from "./keyframes";
+import type { Keyframe, RotationKey } from "./keyframes";
 
 export interface FramesPanel {
   element: HTMLElement;
@@ -28,6 +28,10 @@ export function createFramesPanel(options: {
   onSelectKeyframe: (keyId: number | null) => void;
   onSetKeyCoordinate: (keyId: number, axis: "x" | "y", value: number) => void;
   onRemoveKeyframe: (keyId: number) => void;
+  // Rotation keyframes: an independent track over the same time mechanism.
+  onAddRotationKeyframe: () => void;
+  onSetRotationKeyValue: (keyId: number, degrees: number) => void;
+  onRemoveRotationKeyframe: (keyId: number) => void;
 }): FramesPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel frames-panel";
@@ -79,7 +83,29 @@ export function createFramesPanel(options: {
   const keysList = document.createElement("ul");
   keysList.className = "layers-list keys-list";
 
-  root.append(heading, hint, loopRow, addButton, list, info, keysHeading, addKeyButton, keysHint, keysList);
+  // --- Rotation keyframes of the selected object --------------------------
+  const rotHeading = document.createElement("h3");
+  rotHeading.className = "layers-heading";
+  rotHeading.textContent = "Rotation Keyframes";
+
+  const addRotKeyButton = document.createElement("button");
+  addRotKeyButton.type = "button";
+  addRotKeyButton.className = "frames-add-button keyframe-add";
+  addRotKeyButton.textContent = "Add Rotation Key";
+  addRotKeyButton.addEventListener("click", () => options.onAddRotationKeyframe());
+
+  const rotHint = document.createElement("p");
+  rotHint.className = "frames-hint keys-hint";
+  rotHint.textContent = "No rotation keyframes yet. Add one at the current time.";
+
+  const rotKeysList = document.createElement("ul");
+  rotKeysList.className = "layers-list keys-list";
+
+  root.append(
+    heading, hint, loopRow, addButton, list, info,
+    keysHeading, addKeyButton, keysHint, keysList,
+    rotHeading, addRotKeyButton, rotHint, rotKeysList
+  );
 
   let selectedKeyId: number | null = null;
 
@@ -139,6 +165,45 @@ export function createFramesPanel(options: {
     });
 
     li.append(num, coords, removeButton);
+    return li;
+  };
+
+  const buildRotationKeyRow = (key: RotationKey): HTMLLIElement => {
+    const li = document.createElement("li");
+    li.className = "layer-row key-row";
+
+    const num = document.createElement("span");
+    num.className = "frame-num";
+    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+
+    const angleWrap = document.createElement("label");
+    angleWrap.className = "frame-field";
+    const anglePrefix = document.createElement("span");
+    anglePrefix.textContent = "\u00b0";
+    const angleInput = document.createElement("input");
+    angleInput.type = "number";
+    angleInput.className = "frame-offset";
+    angleInput.step = "1";
+    angleInput.value = String(Math.round(key.value * 100) / 100);
+    angleInput.title = "Rotation angle at this keyframe (degrees)";
+    angleInput.addEventListener("change", () => {
+      const v = parseFloat(angleInput.value);
+      if (!Number.isFinite(v)) {
+        angleInput.value = String(Math.round(key.value * 100) / 100);
+        return;
+      }
+      options.onSetRotationKeyValue(key.id, v);
+    });
+    angleWrap.append(anglePrefix, angleInput);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "frame-remove";
+    removeButton.textContent = "\u00d7";
+    removeButton.title = "Remove rotation keyframe";
+    removeButton.addEventListener("click", () => options.onRemoveRotationKeyframe(key.id));
+
+    li.append(num, angleWrap, removeButton);
     return li;
   };
 
@@ -291,10 +356,14 @@ export function createFramesPanel(options: {
     info.style.display = editable ? "" : "none";
     keysHeading.style.display = editable ? "" : "none";
     addKeyButton.style.display = editable ? "" : "none";
+    rotHeading.style.display = editable ? "" : "none";
+    addRotKeyButton.style.display = editable ? "" : "none";
     if (!img) {
       list.innerHTML = "";
       keysList.innerHTML = "";
+      rotKeysList.innerHTML = "";
       keysHint.style.display = "none";
+      rotHint.style.display = "none";
       selectedKeyId = null;
       return;
     }
@@ -317,6 +386,13 @@ export function createFramesPanel(options: {
       keysList.append(buildKeyRow(key));
     }
     keysHint.style.display = img.track.keyframes.length === 0 ? "" : "none";
+
+    // Rotation keyframe rows (independent track, sorted by time).
+    rotKeysList.innerHTML = "";
+    for (const key of img.rotTrack.keys) {
+      rotKeysList.append(buildRotationKeyRow(key));
+    }
+    rotHint.style.display = img.rotTrack.keys.length === 0 ? "" : "none";
   };
 
   const setSelectedKey = (keyId: number | null) => {

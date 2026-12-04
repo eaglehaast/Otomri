@@ -5,7 +5,7 @@ import { Scene } from "./scene";
 import { Camera } from "./camera";
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
-import { CORNER_LIST, renderOrigin, displayRect, displayPivot, displayCornerPos } from "./render";
+import { CORNER_LIST, renderOrigin, displayRect, displayPivot, displayCornerPos, displayRotation } from "./render";
 
 const HANDLE_SIZE = 9; // screen px: square corner marker side
 export const HANDLE_HIT = 10; // screen px: grab radius around a corner marker
@@ -68,12 +68,13 @@ export function renderScene(
     const tl = camera.sceneToScreen(o);
     const pw = img.width * scale;
     const ph = img.height * scale;
-    if (img.rotation) {
+    const rot = displayRotation(img, time, animate);
+    if (rot) {
       // Rotate around the display pivot; geometry mirrors hitTestImage/displayCornerPos.
       const pv = camera.sceneToScreen(displayPivot(img, time, animate));
       ctx.save();
       ctx.translate(pv.x, pv.y);
-      ctx.rotate((img.rotation * Math.PI) / 180);
+      ctx.rotate((rot * Math.PI) / 180);
       ctx.drawImage(frame.source.element, -pw / 2, -ph / 2, pw, ph);
       ctx.restore();
     } else {
@@ -117,7 +118,7 @@ export function renderScene(
     const pv = camera.sceneToScreen(displayPivot(selected, time, animate));
     ctx.save();
     ctx.translate(pv.x, pv.y);
-    ctx.rotate((selected.rotation * Math.PI) / 180);
+    ctx.rotate((displayRotation(selected, time, animate) * Math.PI) / 180);
     ctx.strokeStyle = "#7fb3ff";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(-r.w * scale / 2, -r.h * scale / 2, r.w * scale, r.h * scale);

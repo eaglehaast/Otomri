@@ -5,7 +5,7 @@
 
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
-import { positionAtTime } from "./keyframes";
+import { positionAtTime, rotationAtTime } from "./keyframes";
 import type { Corner } from "./images";
 import type { Vec2 } from "./scene";
 
@@ -18,6 +18,14 @@ export function renderOrigin(img: PlacedImage, t: number, animate: boolean) {
   const pos = positionAtTime(img, t);
   const frame = frameAtTime(img.anim, t);
   return { x: pos.x + (frame?.offsetX ?? 0), y: pos.y + (frame?.offsetY ?? 0) };
+}
+
+// Displayed rotation angle (degrees) at scene time t.
+// animate=false (Scene/Camera modes) -> the static img.rotation parameter;
+// in Animation mode the rotation keyframe track overrides it when present.
+// Single source of truth for rendering, selection box and hit-testing.
+export function displayRotation(img: PlacedImage, t: number, animate: boolean): number {
+  return animate ? rotationAtTime(img, t) : img.rotation;
 }
 
 // Displayed rectangle in scene coordinates at time t.
@@ -35,7 +43,7 @@ export function displayPivot(img: PlacedImage, t: number, animate: boolean): Vec
   return { x: img.pivot.x + (o.x - img.pos.x), y: img.pivot.y + (o.y - img.pos.y) };
 }
 
-// Rotation helpers: rotating a point around the display pivot by img.rotation.
+// Rotation helpers: rotating a point around the display pivot by the displayed angle.
 export function rotateAround(p: Vec2, pivot: Vec2, deg: number): Vec2 {
   if (!deg) return p;
   const rad = (deg * Math.PI) / 180;
@@ -62,7 +70,7 @@ export function hitTestImage(
   for (let i = images.length - 1; i >= 0; i--) {
     const img = images[i];
     const r = displayRect(img, t, animate);
-    const local = invertAround(p, displayPivot(img, t, animate), img.rotation);
+    const local = invertAround(p, displayPivot(img, t, animate), displayRotation(img, t, animate));
     if (local.x >= r.x && local.x <= r.x + r.w && local.y >= r.y && local.y <= r.y + r.h) {
       return img;
     }
@@ -82,7 +90,7 @@ export function displayCornerPos(
     x: corner === "nw" || corner === "sw" ? r.x : r.x + r.w,
     y: corner === "nw" || corner === "ne" ? r.y : r.y + r.h,
   };
-  return rotateAround(base, displayPivot(img, t, animate), img.rotation);
+  return rotateAround(base, displayPivot(img, t, animate), displayRotation(img, t, animate));
 }
 
 // Move the pivot so the rotated image stays visually in place: the pre-rotation

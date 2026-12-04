@@ -1,7 +1,8 @@
-// Cutout Animation technique: positional keyframe animation for placed objects.
-// A track is attached to a PlacedImage; the object's own pos stays the base
-// (Scene-mode) position and is never modified by playback. Position at time t
-// is computed purely from the shared scene clock — no separate timers.
+// Cutout Animation technique: generic keyframe tracks animated over the
+// shared scene clock. One mechanism for every numeric property: position
+// (x/y in scene coordinates, absolute) and rotation (degrees). The object's
+// own base parameters are never modified by playback; values at time t are
+// computed purely from the shared clock — no separate timers.
 
 import type { Vec2 } from "./scene";
 import type { PlacedImage } from "./images";
@@ -18,6 +19,18 @@ export interface PositionTrack {
   keyframes: Keyframe[]; // kept sorted by time
 }
 
+// Rotation keyframe: angle in degrees around the object's pivot. An entirely
+// independent track — shares only the interpolation machinery below.
+export interface RotationKey {
+  id: number;
+  time: number; // seconds on the shared timeline
+  value: number; // degrees
+}
+
+export interface RotationTrack {
+  keys: RotationKey[]; // kept sorted by time
+}
+
 let keyframeSeq = 1;
 export function nextKeyframeId(): number {
   return keyframeSeq++;
@@ -27,32 +40,59 @@ export function createTrack(): PositionTrack {
   return { keyframes: [] };
 }
 
+export function createRotationTrack(): RotationTrack {
+  return { keys: [] };
+}
+
 export function hasKeys(track: PositionTrack | null): boolean {
   return track !== null && track.keyframes.length > 0;
 }
 
-// Effective position of an object at scene time t (seconds).
-// No keys -> base position. Before the first / after the last key -> hold.
-// Between two keys -> linear interpolation along a straight segment.
-export function positionAtTime(
-  img: PlacedImage,
-  t: number
-): Vec2 {
-  const keys = img.track?.keyframes;
-  if (!keys || keys.length === 0) return { x: img.pos.x, y: img.pos.y };
-  if (t <= keys[0].time) return { x: keys[0].x, y: keys[0].y };
+// --- Generic single-track interpolation (shared by all properties) --------
+// Before the first / after the last key -> hold. Between two keys -> linear.
+function interpolate<T>(keys: T[], t: number, value: (k: T) => number): number {
+  if (t <= keys[0].time) return value(keys[0]);
   const last = keys[keys.length - 1];
-  if (t >= last.time) return { x: last.x, y: last.y };
+  if (t >= last.time) return value(last);
   for (let i = 0; i < keys.length - 1; i++) {
     const a = keys[i];
     const b = keys[i + 1];
     if (t >= a.time && t <= b.time) {
       const span = b.time - a.time;
       const f = span > 0 ? (t - a.time) / span : 0;
-      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+      return value(a) + (value(b) - value(a)) * f;
     }
   }
-  return { x: last.x, y: last.y };
+  return value(last);
+}
+
+// Insert or update an entry at the given time, keeping the list sorted.
+function upsertKey<T extends { id: number; time: number }>(
+  keys: T[],
+  time: number,
+  make: () => T,
+  apply: (existing: T) => void
+): T {
+  const existing = keys.find((k) => Math.abs(k.time - time) < 1e-6);
+  if (existing) {
+    apply(existing);
+    return existing;
+  }
+  const key = make();
+  keys.push(key);
+  keys.sort((a, b) => a.time - b.time);
+  return key;
+}
+
+// Effective position of an object at scene time t (seconds).
+// No keys -> base position. Hold outside the key range, linear between keys.
+export function positionAtTime(img: PlacedImage, t: number): Vec2 {
+  const keys = img.track?.keyframes;
+  if (!keys || keys.length === 0) return { x: img.pos.x, y: img.pos.y };
+  return {
+    x: interpolate(keys, t, (k) => k.x),
+    y: interpolate(keys, t, (k) => k.y),
+  };
 }
 
 // Insert or update a key at the given time with the object's currently
@@ -64,16 +104,15 @@ export function addKeyframe(
   time: number
 ): Keyframe {
   const o = renderOrigin(img, time, true);
-  const existing = track.keyframes.find((k) => Math.abs(k.time - time) < 1e-6);
-  if (existing) {
-    existing.x = o.x;
-    existing.y = o.y;
-    return existing;
-  }
-  const key: Keyframe = { id: nextKeyframeId(), time, x: o.x, y: o.y };
-  track.keyframes.push(key);
-  track.keyframes.sort((a, b) => a.time - b.time);
-  return key;
+  return upsertKey(
+    track.keyframes,
+    time,
+    () => ({ id: nextKeyframeId(), time, x: o.x, y: o.y }),
+    (existing) => {
+      existing.x = o.x;
+      existing.y = o.y;
+    }
+  );
 }
 
 // Move a key in time, keeping the list sorted. Clamped to [0, duration].
@@ -90,4 +129,49 @@ export function moveKeyframeToTime(
 export function removeKeyframe(track: PositionTrack, keyId: number): void {
   const idx = track.keyframes.findIndex((k) => k.id === keyId);
   if (idx !== -1) track.keyframes.splice(idx, 1);
+}
+
+// --- Rotation track (same mechanism, independent data) --------------------
+
+// Effective rotation angle (degrees) at scene time t.
+// No keys -> the object's static rotation parameter. Hold outside the key
+// range, linear interpolation between keys.
+export function rotationAtTime(img: PlacedImage, t: number): number {
+  const keys = img.rotTrack?.keys;
+  if (!keys || keys.length === 0) return img.rotation;
+  return interpolate(keys, t, (k) => k.value);
+}
+
+// Insert or update a rotation key at the given time with the object's
+// currently displayed angle, so adding a key between existing ones never
+// changes the visual state.
+export function addRotationKeyframe(
+  track: RotationTrack,
+  img: PlacedImage,
+  time: number
+): RotationKey {
+  const value = rotationAtTime(img, time);
+  return upsertKey(
+    track.keys,
+    time,
+    () => ({ id: nextKeyframeId(), time, value }),
+    (existing) => {
+      existing.value = value;
+    }
+  );
+}
+
+export function moveRotationKeyToTime(
+  track: RotationTrack,
+  key: RotationKey,
+  time: number,
+  duration: number
+): void {
+  key.time = Math.min(Math.max(0, time), duration);
+  track.keys.sort((a, b) => a.time - b.time);
+}
+
+export function removeRotationKeyframe(track: RotationTrack, keyId: number): void {
+  const idx = track.keys.findIndex((k) => k.id === keyId);
+  if (idx !== -1) track.keys.splice(idx, 1);
 }

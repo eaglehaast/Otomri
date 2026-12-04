@@ -148,10 +148,13 @@ export function createLayersPanel(options: {
       list.append(li);
     }
     // Rotation editor reflects the selection (disabled when nothing is picked).
+    // Never write back while the user is typing into the field.
     const sel = images.find((img) => img.id === selectedId) ?? null;
     rotInput.disabled = !sel;
     resetRot.disabled = !sel;
-    rotInput.value = sel ? String(Math.round(sel.rotation)) : "0";
+    if (document.activeElement !== rotInput) {
+      rotInput.value = sel ? String(Math.round(sel.rotation)) : "0";
+    }
   };
 
   return { element: root, refresh };

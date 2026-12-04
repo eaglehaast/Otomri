@@ -4,8 +4,8 @@
 import type { Scene, Vec2 } from "./scene";
 import type { FrameSequence } from "./frames";
 import { createSequence, makeFrame, nextFrameId } from "./frames";
-import type { PositionTrack } from "./keyframes";
-import { createTrack, nextKeyframeId } from "./keyframes";
+import type { PositionTrack, RotationTrack } from "./keyframes";
+import { createTrack, createRotationTrack, nextKeyframeId } from "./keyframes";
 
 export interface ImageSource {
   element: HTMLImageElement;
@@ -20,10 +20,11 @@ export interface PlacedImage {
   pos: Vec2; // top-left corner in scene coordinates
   width: number; // display size in scene units (scale changes this only)
   height: number;
-  rotation: number; // degrees, around the pivot (static parameter; not animated yet)
+  rotation: number; // degrees, around the pivot (base value / static in Scene)
   pivot: Vec2; // rotation pivot in scene coordinates (default: image center)
   anim: FrameSequence; // frame sequence; the original image is its first state
   track: PositionTrack; // positional keyframes; pos itself is the base position
+  rotTrack: RotationTrack; // rotation keyframes; independent of the position track
 }
 
 // Pivot at the image center for a given top-left position and size.
@@ -76,6 +77,7 @@ export async function importImages(files: File[]): Promise<PlacedImage[]> {
       pivot: centerPivot({ x: 0, y: 0 }, source.naturalWidth, source.naturalHeight),
       anim: createSequence(makeFrame(source)), // original image = first state
       track: createTrack(),
+      rotTrack: createRotationTrack(),
     };
   });
 }
@@ -98,6 +100,9 @@ export function duplicateImage(img: PlacedImage): PlacedImage {
     },
     track: {
       keyframes: img.track.keyframes.map((k) => ({ ...k, id: nextKeyframeId() })),
+    },
+    rotTrack: {
+      keys: img.rotTrack.keys.map((k) => ({ ...k, id: nextKeyframeId() })),
     },
   };
 }

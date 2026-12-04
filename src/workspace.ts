@@ -15,11 +15,14 @@ import { createFramesPanel } from "./frames-ui";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { makeFrame, moveFrame, removeFrame } from "./frames";
-import type { Keyframe } from "./keyframes";
+import type { Keyframe, RotationKey } from "./keyframes";
 import {
   addKeyframe,
   moveKeyframeToTime,
   removeKeyframe,
+  addRotationKeyframe,
+  moveRotationKeyToTime,
+  removeRotationKeyframe,
 } from "./keyframes";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
@@ -301,6 +304,31 @@ export function renderWorkspace(
       removeKeyframe(img.track, keyId);
       if (selectedKeyId === keyId) selectKeyframe(null);
       else syncUi();
+      requestDraw();
+    },
+    // Rotation keyframes of the selected object: an independent track that
+    // reuses the same time mechanism. Editing a key never touches the base
+    // img.rotation parameter (Scene-mode data).
+    onAddRotationKeyframe: () => {
+      const img = selectedImage();
+      if (!img) return;
+      addRotationKeyframe(img.rotTrack, img, timeline.currentTime);
+      syncUi();
+      requestDraw();
+    },
+    onSetRotationKeyValue: (keyId, degrees) => {
+      const img = selectedImage();
+      const key = img?.rotTrack.keys.find((k) => k.id === keyId);
+      if (!key) return;
+      key.value = degrees;
+      syncUi();
+      requestDraw();
+    },
+    onRemoveRotationKeyframe: (keyId) => {
+      const img = selectedImage();
+      if (!img) return;
+      removeRotationKeyframe(img.rotTrack, keyId);
+      syncUi();
       requestDraw();
     },
   });
@@ -591,9 +619,11 @@ export function renderWorkspace(
   keyHandle.addEventListener("pointercancel", endKeyDrag);
 
   // Timeline markers of the selected object: click seeks, horizontal drag
-  // moves the keyframe in time (coordinates stay unchanged).
+  // moves the keyframe in time (coordinates stay unchanged). Position and
+  // rotation tracks are independent but share this interaction mechanism.
   let timelineTrackEl: HTMLElement | null = null;
-  let draggedTimelineKey: Keyframe | null = null;
+  let draggedTimelineKey: Keyframe | RotationKey | null = null;
+  let draggingRotationKey = false;
 
   const timelineTimeFromX = (clientX: number): number => {
     if (!timelineTrackEl) return timeline.currentTime;
@@ -609,10 +639,16 @@ export function renderWorkspace(
     const marker = (e.target as HTMLElement | null)?.closest?.("[data-key-id]") as HTMLElement | null;
     timeline.seek(timelineTimeFromX(e.clientX));
     if (marker) {
-      const key = img.track.keyframes.find((k) => k.id === Number(marker.dataset.keyId));
+      const id = Number(marker.dataset.keyId);
+      const isRot = marker.dataset.track === "rotation";
+      const key = isRot
+        ? img.rotTrack.keys.find((k) => k.id === id)
+        : img.track.keyframes.find((k) => k.id === id);
       if (key) {
         draggedTimelineKey = key;
-        selectKeyframe(key.id);
+        draggingRotationKey = isRot;
+        if (!isRot) selectKeyframe(id); // position keys also drive the overlay
+        else syncUi();
         timelineTrackEl?.setPointerCapture(e.pointerId);
       }
     }
@@ -620,12 +656,19 @@ export function renderWorkspace(
   const onTimelinePointerMove = (e: PointerEvent) => {
     if (!draggedTimelineKey || !timelineTrackEl) return;
     if (!timelineTrackEl.hasPointerCapture(e.pointerId)) return;
-    moveKeyframeToTime(selectedImage()!.track, draggedTimelineKey, timelineTimeFromX(e.clientX), timeline.duration);
+    const img = selectedImage()!;
+    const t = timelineTimeFromX(e.clientX);
+    if (draggingRotationKey) {
+      moveRotationKeyToTime(img.rotTrack, draggedTimelineKey as RotationKey, t, timeline.duration);
+    } else {
+      moveKeyframeToTime(img.track, draggedTimelineKey as Keyframe, t, timeline.duration);
+    }
     framesPanel.refresh(placed, selectedId); // sync the time label while dragging
     requestDraw();
   };
   const onTimelinePointerUp = (e: PointerEvent) => {
     draggedTimelineKey = null;
+    draggingRotationKey = false;
     if (timelineTrackEl?.hasPointerCapture(e.pointerId)) {
       timelineTrackEl.releasePointerCapture(e.pointerId);
     }
