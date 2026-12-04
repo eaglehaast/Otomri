@@ -1,7 +1,7 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import { renderScene, hitTestHandle, hitTestPivot } from "./renderer";
-import { hitTestImage, setPivotKeepingDisplay } from "./render";
+import { hitTestImage, setPivotKeepingDisplay, displayScale } from "./render";
 import {
   PlacedImage,
   Corner,
@@ -15,7 +15,7 @@ import { createFramesPanel } from "./frames-ui";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { makeFrame, moveFrame, removeFrame } from "./frames";
-import type { Keyframe, RotationKey } from "./keyframes";
+import type { Keyframe, RotationKey, ScaleKey } from "./keyframes";
 import {
   addKeyframe,
   moveKeyframeToTime,
@@ -23,6 +23,9 @@ import {
   addRotationKeyframe,
   moveRotationKeyToTime,
   removeRotationKeyframe,
+  addScaleKeyframe,
+  moveScaleKeyToTime,
+  removeScaleKeyframe,
 } from "./keyframes";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
@@ -331,6 +334,31 @@ export function renderWorkspace(
       syncUi();
       requestDraw();
     },
+    // Scale keyframes of the selected object: a third independent track over
+    // the same mechanism. Values are percents of the base display size; the
+    // base width/height themselves are never modified by playback.
+    onAddScaleKeyframe: () => {
+      const img = selectedImage();
+      if (!img) return;
+      addScaleKeyframe(img.scaleTrack, img, timeline.currentTime);
+      syncUi();
+      requestDraw();
+    },
+    onSetScaleKeyValue: (keyId, percent) => {
+      const img = selectedImage();
+      const key = img?.scaleTrack.keys.find((k) => k.id === keyId);
+      if (!key) return;
+      key.value = Math.max(1, percent);
+      syncUi();
+      requestDraw();
+    },
+    onRemoveScaleKeyframe: (keyId) => {
+      const img = selectedImage();
+      if (!img) return;
+      removeScaleKeyframe(img.scaleTrack, keyId);
+      syncUi();
+      requestDraw();
+    },
   });
 
   sidePanels.append(layersPanel.element, framesPanel.element);
@@ -434,12 +462,13 @@ export function renderWorkspace(
     }
     if (img && key) {
       const ktl = camera.sceneToScreen({ x: key.x, y: key.y });
+      const s = displayScale(img, timeline.currentTime, true);
       const ghost = document.createElement("div");
       ghost.className = "key-ghost";
       ghost.style.left = `${ktl.x}px`;
       ghost.style.top = `${ktl.y}px`;
-      ghost.style.width = `${img.width * scale}px`;
-      ghost.style.height = `${img.height * scale}px`;
+      ghost.style.width = `${img.width * s * scale}px`;
+      ghost.style.height = `${img.height * s * scale}px`;
       keyOverlay.append(ghost);
       keyOverlay.style.display = "";
       keyHandle.style.display = "";
@@ -619,11 +648,12 @@ export function renderWorkspace(
   keyHandle.addEventListener("pointercancel", endKeyDrag);
 
   // Timeline markers of the selected object: click seeks, horizontal drag
-  // moves the keyframe in time (coordinates stay unchanged). Position and
-  // rotation tracks are independent but share this interaction mechanism.
+  // moves the keyframe in time (coordinates stay unchanged). Position,
+  // rotation and scale tracks are independent but share this interaction
+  // mechanism.
   let timelineTrackEl: HTMLElement | null = null;
-  let draggedTimelineKey: Keyframe | RotationKey | null = null;
-  let draggingRotationKey = false;
+  let draggedTimelineKey: Keyframe | RotationKey | ScaleKey | null = null;
+  let draggingTrack: "position" | "rotation" | "scale" = "position";
 
   const timelineTimeFromX = (clientX: number): number => {
     if (!timelineTrackEl) return timeline.currentTime;
@@ -640,14 +670,17 @@ export function renderWorkspace(
     timeline.seek(timelineTimeFromX(e.clientX));
     if (marker) {
       const id = Number(marker.dataset.keyId);
-      const isRot = marker.dataset.track === "rotation";
-      const key = isRot
-        ? img.rotTrack.keys.find((k) => k.id === id)
-        : img.track.keyframes.find((k) => k.id === id);
+      const track = (marker.dataset.track ?? "position") as "position" | "rotation" | "scale";
+      const key =
+        track === "rotation"
+          ? img.rotTrack.keys.find((k) => k.id === id)
+          : track === "scale"
+            ? img.scaleTrack.keys.find((k) => k.id === id)
+            : img.track.keyframes.find((k) => k.id === id);
       if (key) {
         draggedTimelineKey = key;
-        draggingRotationKey = isRot;
-        if (!isRot) selectKeyframe(id); // position keys also drive the overlay
+        draggingTrack = track;
+        if (track === "position") selectKeyframe(id); // position keys drive the overlay
         else syncUi();
         timelineTrackEl?.setPointerCapture(e.pointerId);
       }
@@ -658,8 +691,10 @@ export function renderWorkspace(
     if (!timelineTrackEl.hasPointerCapture(e.pointerId)) return;
     const img = selectedImage()!;
     const t = timelineTimeFromX(e.clientX);
-    if (draggingRotationKey) {
+    if (draggingTrack === "rotation") {
       moveRotationKeyToTime(img.rotTrack, draggedTimelineKey as RotationKey, t, timeline.duration);
+    } else if (draggingTrack === "scale") {
+      moveScaleKeyToTime(img.scaleTrack, draggedTimelineKey as ScaleKey, t, timeline.duration);
     } else {
       moveKeyframeToTime(img.track, draggedTimelineKey as Keyframe, t, timeline.duration);
     }
@@ -668,7 +703,7 @@ export function renderWorkspace(
   };
   const onTimelinePointerUp = (e: PointerEvent) => {
     draggedTimelineKey = null;
-    draggingRotationKey = false;
+    draggingTrack = "position";
     if (timelineTrackEl?.hasPointerCapture(e.pointerId)) {
       timelineTrackEl.releasePointerCapture(e.pointerId);
     }
@@ -716,6 +751,16 @@ export function renderWorkspace(
       marker.dataset.track = "rotation";
       marker.style.left = `${(key.time / timeline.duration) * 100}%`;
       marker.title = `Rotation ${key.value}\u00b0 at ${parseFloat(key.time.toFixed(2))}s`;
+      timelineTrackEl.append(marker);
+    }
+    // Scale keys: same mechanism again, third distinct look.
+    for (const key of img.scaleTrack.keys) {
+      const marker = document.createElement("div");
+      marker.className = "key-marker scale";
+      marker.dataset.keyId = String(key.id);
+      marker.dataset.track = "scale";
+      marker.style.left = `${(key.time / timeline.duration) * 100}%`;
+      marker.title = `Scale ${key.value}% at ${parseFloat(key.time.toFixed(2))}s`;
       timelineTrackEl.append(marker);
     }
   };

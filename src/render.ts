@@ -5,7 +5,7 @@
 
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
-import { positionAtTime, rotationAtTime } from "./keyframes";
+import { positionAtTime, rotationAtTime, scaleAtTime } from "./keyframes";
 import type { Corner } from "./images";
 import type { Vec2 } from "./scene";
 
@@ -28,10 +28,17 @@ export function displayRotation(img: PlacedImage, t: number, animate: boolean): 
   return animate ? rotationAtTime(img, t) : img.rotation;
 }
 
+// Displayed scale factor (1 = 100% of base size) at scene time t.
+// Same rule as displayRotation: keyframes apply only while animating.
+export function displayScale(img: PlacedImage, t: number, animate: boolean): number {
+  return animate ? scaleAtTime(img, t) / 100 : 1;
+}
+
 // Displayed rectangle in scene coordinates at time t.
 export function displayRect(img: PlacedImage, t: number, animate: boolean) {
   const o = renderOrigin(img, t, animate);
-  return { x: o.x, y: o.y, w: img.width, h: img.height };
+  const s = displayScale(img, t, animate);
+  return { x: o.x, y: o.y, w: img.width * s, h: img.height * s };
 }
 
 // Pivot in scene coordinates at time t: the stored pivot translated by the

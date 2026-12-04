@@ -6,7 +6,7 @@
 import type { PlacedImage } from "./images";
 import type { FrameSequence } from "./frames";
 import { sequenceDurationMs } from "./frames";
-import type { Keyframe, RotationKey } from "./keyframes";
+import type { Keyframe, RotationKey, ScaleKey } from "./keyframes";
 
 export interface FramesPanel {
   element: HTMLElement;
@@ -32,6 +32,10 @@ export function createFramesPanel(options: {
   onAddRotationKeyframe: () => void;
   onSetRotationKeyValue: (keyId: number, degrees: number) => void;
   onRemoveRotationKeyframe: (keyId: number) => void;
+  // Scale keyframes: another independent track (% of base size).
+  onAddScaleKeyframe: () => void;
+  onSetScaleKeyValue: (keyId: number, percent: number) => void;
+  onRemoveScaleKeyframe: (keyId: number) => void;
 }): FramesPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel frames-panel";
@@ -101,10 +105,29 @@ export function createFramesPanel(options: {
   const rotKeysList = document.createElement("ul");
   rotKeysList.className = "layers-list keys-list";
 
+  // --- Scale keyframes of the selected object -----------------------------
+  const scaleHeading = document.createElement("h3");
+  scaleHeading.className = "layers-heading";
+  scaleHeading.textContent = "Scale Keyframes";
+
+  const addScaleKeyButton = document.createElement("button");
+  addScaleKeyButton.type = "button";
+  addScaleKeyButton.className = "frames-add-button keyframe-add";
+  addScaleKeyButton.textContent = "Add Scale Key";
+  addScaleKeyButton.addEventListener("click", () => options.onAddScaleKeyframe());
+
+  const scaleHint = document.createElement("p");
+  scaleHint.className = "frames-hint keys-hint";
+  scaleHint.textContent = "No scale keyframes yet. Add one at the current time.";
+
+  const scaleKeysList = document.createElement("ul");
+  scaleKeysList.className = "layers-list keys-list";
+
   root.append(
     heading, hint, loopRow, addButton, list, info,
     keysHeading, addKeyButton, keysHint, keysList,
-    rotHeading, addRotKeyButton, rotHint, rotKeysList
+    rotHeading, addRotKeyButton, rotHint, rotKeysList,
+    scaleHeading, addScaleKeyButton, scaleHint, scaleKeysList
   );
 
   let selectedKeyId: number | null = null;

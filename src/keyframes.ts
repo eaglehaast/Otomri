@@ -1,8 +1,9 @@
 // Cutout Animation technique: generic keyframe tracks animated over the
 // shared scene clock. One mechanism for every numeric property: position
-// (x/y in scene coordinates, absolute) and rotation (degrees). The object's
-// own base parameters are never modified by playback; values at time t are
-// computed purely from the shared clock — no separate timers.
+// (x/y in scene coordinates, absolute), rotation (degrees) and scale
+// (percent of the object's base size). The object's own base parameters are
+// never modified by playback; values at time t are computed purely from the
+// shared clock — no separate timers.
 
 import type { Vec2 } from "./scene";
 import type { PlacedImage } from "./images";
@@ -31,6 +32,18 @@ export interface RotationTrack {
   keys: RotationKey[]; // kept sorted by time
 }
 
+// Scale keyframe: percent of the object's base display size (100 = no change).
+// An entirely independent track — shares only the interpolation machinery.
+export interface ScaleKey {
+  id: number;
+  time: number; // seconds on the shared timeline
+  value: number; // percent
+}
+
+export interface ScaleTrack {
+  keys: ScaleKey[]; // kept sorted by time
+}
+
 let keyframeSeq = 1;
 export function nextKeyframeId(): number {
   return keyframeSeq++;
@@ -41,6 +54,10 @@ export function createTrack(): PositionTrack {
 }
 
 export function createRotationTrack(): RotationTrack {
+  return { keys: [] };
+}
+
+export function createScaleTrack(): ScaleTrack {
   return { keys: [] };
 }
 
@@ -172,6 +189,51 @@ export function moveRotationKeyToTime(
 }
 
 export function removeRotationKeyframe(track: RotationTrack, keyId: number): void {
+  const idx = track.keys.findIndex((k) => k.id === keyId);
+  if (idx !== -1) track.keys.splice(idx, 1);
+}
+
+// --- Scale track (same mechanism, independent data) ------------------------
+
+// Effective display scale (percent of base size) at scene time t.
+// No keys -> 100%. Hold outside the key range, linear interpolation between
+// keys. The object's base width/height are never modified by playback.
+export function scaleAtTime(img: PlacedImage, t: number): number {
+  const keys = img.scaleTrack?.keys;
+  if (!keys || keys.length === 0) return 100;
+  return interpolate(keys, t, (k) => k.value);
+}
+
+// Insert or update a scale key at the given time with the object's currently
+// displayed scale, so adding a key between existing ones never changes the
+// visual state.
+export function addScaleKeyframe(
+  track: ScaleTrack,
+  img: PlacedImage,
+  time: number
+): ScaleKey {
+  const value = scaleAtTime(img, time);
+  return upsertKey(
+    track.keys,
+    time,
+    () => ({ id: nextKeyframeId(), time, value }),
+    (existing) => {
+      existing.value = value;
+    }
+  );
+}
+
+export function moveScaleKeyToTime(
+  track: ScaleTrack,
+  key: ScaleKey,
+  time: number,
+  duration: number
+): void {
+  key.time = Math.min(Math.max(0, time), duration);
+  track.keys.sort((a, b) => a.time - b.time);
+}
+
+export function removeScaleKeyframe(track: ScaleTrack, keyId: number): void {
   const idx = track.keys.findIndex((k) => k.id === keyId);
   if (idx !== -1) track.keys.splice(idx, 1);
 }
