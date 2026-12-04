@@ -11,11 +11,13 @@ import {
   resizeImagePreservingAspect,
 } from "./images";
 import { createLayersPanel } from "./layers";
+import { Timeline } from "./timeline";
+import { createTimelineUI } from "./timeline-ui";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
 
-// Workspace interaction modes. Both share the same Scene/Camera/images state.
-type Mode = "scene" | "camera";
+// Workspace interaction modes. All share the same Scene/Camera/images state.
+type Mode = "scene" | "camera" | "animation";
 
 export function renderWorkspace(
   technique: string,
@@ -88,7 +90,12 @@ export function renderWorkspace(
   cameraModeButton.className = "mode-button";
   cameraModeButton.textContent = "Camera";
 
-  modeGroup.append(sceneModeButton, cameraModeButton);
+  const animationModeButton = document.createElement("button");
+  animationModeButton.type = "button";
+  animationModeButton.className = "mode-button";
+  animationModeButton.textContent = "Animation";
+
+  modeGroup.append(sceneModeButton, cameraModeButton, animationModeButton);
 
   header.append(
     backButton,
@@ -102,6 +109,10 @@ export function renderWorkspace(
   const body = document.createElement("div");
   body.className = "workspace-body";
 
+  // Left column: canvas on top, timeline strip below (Animation mode only).
+  const canvasColumn = document.createElement("div");
+  canvasColumn.className = "canvas-column";
+
   const viewport = document.createElement("main");
   viewport.className = "canvas";
 
@@ -109,11 +120,13 @@ export function renderWorkspace(
   canvas.className = "stage-canvas";
   viewport.append(canvas);
 
-  body.append(viewport);
+  canvasColumn.append(viewport);
+  body.append(canvasColumn);
   root.append(header, body);
 
   const scene = new Scene(3840, 3840, 1080, 1920);
   const camera = new Camera();
+  const timeline = new Timeline(); // shared playback clock (camera/objects/effects)
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
   const placed: PlacedImage[] = [];
@@ -124,13 +137,14 @@ export function renderWorkspace(
     if (mode === next) return;
     mode = next;
     // Objects, their parameters, layer order and frame position are untouched:
-    // both modes operate on the same shared scene state.
+    // all modes operate on the same shared scene state.
     syncUi();
     requestDraw();
   };
 
   sceneModeButton.addEventListener("click", () => setMode("scene"));
   cameraModeButton.addEventListener("click", () => setMode("camera"));
+  animationModeButton.addEventListener("click", () => setMode("animation"));
 
   const selectedImage = (): PlacedImage | null =>
     placed.find((i) => i.id === selectedId) ?? null;
@@ -157,8 +171,14 @@ export function renderWorkspace(
     addImageButton.disabled = !editable;
     sceneModeButton.classList.toggle("active", mode === "scene");
     cameraModeButton.classList.toggle("active", mode === "camera");
+    animationModeButton.classList.toggle("active", mode === "animation");
+    timelineUI.element.style.display = mode === "animation" ? "" : "none";
     layersPanel.refresh(placed, editable ? selectedId : null);
   };
+
+  // Timeline strip lives below the canvas, visible in Animation mode only.
+  const timelineUI = createTimelineUI(timeline);
+  canvasColumn.append(timelineUI.element);
 
   duplicateButton.addEventListener("click", () => {
     const img = selectedImage();
@@ -179,11 +199,23 @@ export function renderWorkspace(
 
   const requestDraw = () => {
     if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      draw();
-    });
+    raf = requestAnimationFrame(drawFrame);
   };
+
+  // Single rAF loop: advances the wall-clock-based timeline every frame, so
+  // playback speed is independent of performance / refresh rate.
+  const drawFrame = (now: number) => {
+    raf = 0;
+    timeline.tick(now);
+    draw();
+    if (timeline.playing) {
+      raf = requestAnimationFrame(drawFrame);
+    }
+  };
+
+  const unsubscribeTimeline = timeline.subscribe(() => {
+    if (mode === "animation") requestDraw();
+  });
 
   const draw = () => {
     if (!ctx) return;
@@ -207,7 +239,7 @@ export function renderWorkspace(
       h,
       placed,
       mode === "scene" ? selectedId : null,
-      mode === "camera"
+      mode !== "scene" // frame + dimming are hidden in Scene mode
     );
   };
 
@@ -239,8 +271,9 @@ export function renderWorkspace(
     const p = pointerScenePos(e);
     const screen = pointerScreenPos(e);
 
-    if (mode === "camera") {
-      // Camera mode: only the frame moves; images are not selectable/movable.
+    if (mode !== "scene") {
+      // Camera and Animation modes: only the frame moves; images are not
+      // selectable/movable/resizable.
       if (distanceToFrameBorder(screen) <= FRAME_EDGE_HIT) {
         dragMode = "frame";
         lastPointer = { x: e.clientX, y: e.clientY };
@@ -299,8 +332,8 @@ export function renderWorkspace(
     } else {
       const p = pointerScenePos(e);
       const screen = pointerScreenPos(e);
-      if (mode === "camera") {
-        // Camera mode: only the frame border reacts to the pointer.
+      if (mode !== "scene") {
+        // Camera / Animation modes: only the frame border reacts to the pointer.
         const nearBorder = distanceToFrameBorder(screen) <= FRAME_EDGE_HIT;
         canvas.classList.remove("resize-hover", "image-hover");
         canvas.classList.toggle("frame-hover", nearBorder);
@@ -333,7 +366,7 @@ export function renderWorkspace(
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Delete" || selectedId === null) return;
-    if (mode !== "scene") return; // deletion is disabled in Camera mode
+    if (mode !== "scene") return; // deletion is disabled in Camera/Animation modes
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
       return;
@@ -356,6 +389,8 @@ export function renderWorkspace(
     if (!document.body.contains(root)) {
       resizeObserver.disconnect();
       window.removeEventListener("keydown", onKeyDown);
+      unsubscribeTimeline();
+      timelineUI.destroy();
       if (raf) cancelAnimationFrame(raf);
       observer.disconnect();
     }
