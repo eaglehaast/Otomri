@@ -16,7 +16,8 @@ export function renderScene(
   viewportW: number,
   viewportH: number,
   images: PlacedImage[] = [],
-  selectedId: number | null = null
+  selectedId: number | null = null,
+  showFrame = true
 ): void {
   ctx.clearRect(0, 0, viewportW, viewportH);
 
@@ -65,25 +66,27 @@ export function renderScene(
   }
   ctx.restore();
 
-  // Frame rectangle in screen coordinates
-  const r = scene.frameRect();
-  const tl = camera.sceneToScreen({ x: r.x, y: r.y });
-  const fw = r.w * camera.getScale();
-  const fh = r.h * camera.getScale();
+  // Frame rectangle in screen coordinates (Camera mode only)
+  if (showFrame) {
+    const r = scene.frameRect();
+    const tl = camera.sceneToScreen({ x: r.x, y: r.y });
+    const fw = r.w * camera.getScale();
+    const fh = r.h * camera.getScale();
 
-  // Dim everything inside the scene outside the frame (even-odd hole)
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(origin.x, origin.y, sw, sh);
-  ctx.rect(tl.x, tl.y, fw, fh);
-  ctx.fillStyle = "rgba(5, 6, 8, 0.55)";
-  ctx.fill("evenodd");
-  ctx.restore();
+    // Dim everything inside the scene outside the frame (even-odd hole)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(origin.x, origin.y, sw, sh);
+    ctx.rect(tl.x, tl.y, fw, fh);
+    ctx.fillStyle = "rgba(5, 6, 8, 0.55)";
+    ctx.fill("evenodd");
+    ctx.restore();
 
-  // Frame border
-  ctx.strokeStyle = "rgba(230, 233, 239, 0.9)";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(tl.x, tl.y, fw, fh);
+    // Frame border
+    ctx.strokeStyle = "rgba(230, 233, 239, 0.9)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(tl.x, tl.y, fw, fh);
+  }
 
   // Scene outline
   ctx.strokeStyle = "rgba(38, 43, 51, 1)";

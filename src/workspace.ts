@@ -14,6 +14,9 @@ import { createLayersPanel } from "./layers";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
 
+// Workspace interaction modes. Both share the same Scene/Camera/images state.
+type Mode = "scene" | "camera";
+
 export function renderWorkspace(
   technique: string,
   onBackToMenu: () => void
@@ -69,7 +72,32 @@ export function renderWorkspace(
   duplicateButton.textContent = "Duplicate";
   duplicateButton.disabled = true;
 
-  header.append(backButton, title, addImageButton, duplicateButton, fileInput);
+  // Mode switcher: Scene (image editing) / Camera (frame positioning).
+  const modeGroup = document.createElement("div");
+  modeGroup.className = "mode-switch";
+  modeGroup.setAttribute("role", "group");
+  modeGroup.setAttribute("aria-label", "Workspace mode");
+
+  const sceneModeButton = document.createElement("button");
+  sceneModeButton.type = "button";
+  sceneModeButton.className = "mode-button";
+  sceneModeButton.textContent = "Scene";
+
+  const cameraModeButton = document.createElement("button");
+  cameraModeButton.type = "button";
+  cameraModeButton.className = "mode-button";
+  cameraModeButton.textContent = "Camera";
+
+  modeGroup.append(sceneModeButton, cameraModeButton);
+
+  header.append(
+    backButton,
+    title,
+    modeGroup,
+    addImageButton,
+    duplicateButton,
+    fileInput
+  );
 
   const body = document.createElement("div");
   body.className = "workspace-body";
@@ -86,10 +114,23 @@ export function renderWorkspace(
 
   const scene = new Scene(3840, 3840, 1080, 1920);
   const camera = new Camera();
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
   const placed: PlacedImage[] = [];
   let selectedId: number | null = null;
+  let mode: Mode = "scene"; // Scene is active by default
+
+  const setMode = (next: Mode) => {
+    if (mode === next) return;
+    mode = next;
+    // Objects, their parameters, layer order and frame position are untouched:
+    // both modes operate on the same shared scene state.
+    syncUi();
+    requestDraw();
+  };
+
+  sceneModeButton.addEventListener("click", () => setMode("scene"));
+  cameraModeButton.addEventListener("click", () => setMode("camera"));
 
   const selectedImage = (): PlacedImage | null =>
     placed.find((i) => i.id === selectedId) ?? null;
@@ -109,10 +150,14 @@ export function renderWorkspace(
   });
   body.append(layersPanel.element);
 
-  // Single point of truth for selection-dependent UI (button + list highlight).
+  // Single point of truth for selection/mode-dependent UI (buttons + list highlight).
   const syncUi = () => {
-    duplicateButton.disabled = selectedImage() === null;
-    layersPanel.refresh(placed, selectedId);
+    const editable = mode === "scene";
+    duplicateButton.disabled = !editable || selectedImage() === null;
+    addImageButton.disabled = !editable;
+    sceneModeButton.classList.toggle("active", mode === "scene");
+    cameraModeButton.classList.toggle("active", mode === "camera");
+    layersPanel.refresh(placed, editable ? selectedId : null);
   };
 
   duplicateButton.addEventListener("click", () => {
@@ -154,7 +199,16 @@ export function renderWorkspace(
     canvas.style.height = `${h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     camera.fit(scene, w, h);
-    renderScene(ctx, scene, camera, w, h, placed, selectedId);
+    renderScene(
+      ctx,
+      scene,
+      camera,
+      w,
+      h,
+      placed,
+      mode === "scene" ? selectedId : null,
+      mode === "camera"
+    );
   };
 
   const pointerScenePos = (e: PointerEvent) => {
@@ -184,17 +238,27 @@ export function renderWorkspace(
     if (!ctx) return;
     const p = pointerScenePos(e);
     const screen = pointerScreenPos(e);
+
+    if (mode === "camera") {
+      // Camera mode: only the frame moves; images are not selectable/movable.
+      if (distanceToFrameBorder(screen) <= FRAME_EDGE_HIT) {
+        dragMode = "frame";
+        lastPointer = { x: e.clientX, y: e.clientY };
+        canvas.setPointerCapture(e.pointerId);
+        canvas.classList.add("frame-dragging");
+        requestDraw();
+      }
+      return;
+    }
+
     const sel = selectedImage();
 
-    // Priority: corner handles of the selection -> frame border -> image body.
+    // Priority: corner handles of the selection -> image body.
     const handle = sel ? hitTestHandle(camera, sel, screen) : null;
     if (handle) {
       dragMode = "resize";
       draggedImage = sel;
       resizeCorner = handle;
-    } else if (distanceToFrameBorder(screen) <= FRAME_EDGE_HIT) {
-      // Frame border takes priority over images: dragging it moves the frame.
-      dragMode = "frame";
     } else {
       const hit = hitTestImage(placed, p);
       if (hit) {
@@ -211,7 +275,6 @@ export function renderWorkspace(
       lastPointer = { x: e.clientX, y: e.clientY };
       canvas.setPointerCapture(e.pointerId);
     }
-    canvas.classList.toggle("frame-dragging", dragMode === "frame");
     canvas.classList.toggle("image-dragging", dragMode === "image");
     syncUi();
     requestDraw();
@@ -236,14 +299,20 @@ export function renderWorkspace(
     } else {
       const p = pointerScenePos(e);
       const screen = pointerScreenPos(e);
+      if (mode === "camera") {
+        // Camera mode: only the frame border reacts to the pointer.
+        const nearBorder = distanceToFrameBorder(screen) <= FRAME_EDGE_HIT;
+        canvas.classList.remove("resize-hover", "image-hover");
+        canvas.classList.toggle("frame-hover", nearBorder);
+        return;
+      }
       const sel = selectedImage();
       const overHandle = sel ? hitTestHandle(camera, sel, screen) !== null : false;
-      const nearBorder = !overHandle && distanceToFrameBorder(screen) <= FRAME_EDGE_HIT;
+      canvas.classList.remove("frame-hover");
       canvas.classList.toggle("resize-hover", overHandle);
-      canvas.classList.toggle("frame-hover", nearBorder);
       canvas.classList.toggle(
         "image-hover",
-        !overHandle && !nearBorder && hitTestImage(placed, p) !== null
+        !overHandle && hitTestImage(placed, p) !== null
       );
     }
   });
@@ -264,6 +333,7 @@ export function renderWorkspace(
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Delete" || selectedId === null) return;
+    if (mode !== "scene") return; // deletion is disabled in Camera mode
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
       return;

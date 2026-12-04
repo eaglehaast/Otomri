@@ -114,7 +114,6 @@ body {
 }
 
 .add-image-button {
-  margin-left: auto;
   padding: 0.45rem 0.9rem;
   font-size: 0.9rem;
   color: var(--bg);
@@ -278,4 +277,40 @@ body {
 
 .stage-canvas.resize-hover {
   cursor: nwse-resize;
+}
+
+.mode-switch {
+  margin-left: auto;
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.mode-button {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.mode-button:hover {
+  color: var(--accent);
+}
+
+.mode-button.active {
+  color: var(--bg);
+  background: var(--accent);
+}
+
+.add-image-button {
+  margin-left: 1rem;
+}
+
+.add-image-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  filter: none;
 }
