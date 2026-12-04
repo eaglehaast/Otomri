@@ -114,8 +114,24 @@ body {
 }
 
 .canvas {
+  position: relative;
   flex: 1;
-  background: var(--surface);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+
+.stage-canvas {
+  display: block;
+}
+
+.stage-canvas.frame-hover,
+.stage-canvas.frame-dragging {
+  cursor: grab;
+}
+
+.stage-canvas.frame-dragging {
+  cursor: grabbing;
 }

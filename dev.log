@@ -1,0 +1,9 @@
+nohup: ignoring input
+
+  VITE v5.4.21  ready in 247 ms
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: http://21.0.10.61:5173/
+6:54:53 AM [vite] page reload src/workspace.ts
+6:54:56 AM [vite] page reload src/workspace.ts
+6:54:56 AM [vite] hmr update /src/style.css
