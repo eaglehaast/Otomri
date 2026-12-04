@@ -6,11 +6,14 @@
 import type { PlacedImage } from "./images";
 import type { FrameSequence } from "./frames";
 import { sequenceDurationMs } from "./frames";
+import type { Keyframe } from "./keyframes";
 
 export interface FramesPanel {
   element: HTMLElement;
   // Rebuild the list from the selected object's sequence (null hides details).
   refresh: (images: PlacedImage[], selectedId: number | null) => void;
+  // Highlight a keyframe row in sync with canvas/timeline selection.
+  setSelectedKey: (keyId: number | null) => void;
 }
 
 export function createFramesPanel(options: {
@@ -20,6 +23,11 @@ export function createFramesPanel(options: {
   onReorder: (fromIndex: number, toIndex: number) => void;
   onRemove: (frameIndex: number) => void;
   onToggleLoop: () => void;
+  // Position keyframes of the selected object.
+  onAddKeyframe: () => void;
+  onSelectKeyframe: (keyId: number | null) => void;
+  onSetKeyCoordinate: (keyId: number, axis: "x" | "y", value: number) => void;
+  onRemoveKeyframe: (keyId: number) => void;
 }): FramesPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel frames-panel";
@@ -53,7 +61,87 @@ export function createFramesPanel(options: {
   const info = document.createElement("p");
   info.className = "frames-info";
 
-  root.append(heading, hint, loopRow, addButton, list, info);
+  // --- Position keyframes of the selected object -------------------------
+  const keysHeading = document.createElement("h3");
+  keysHeading.className = "layers-heading";
+  keysHeading.textContent = "Position Keyframes";
+
+  const addKeyButton = document.createElement("button");
+  addKeyButton.type = "button";
+  addKeyButton.className = "frames-add-button keyframe-add";
+  addKeyButton.textContent = "Add Keyframe";
+  addKeyButton.addEventListener("click", () => options.onAddKeyframe());
+
+  const keysHint = document.createElement("p");
+  keysHint.className = "frames-hint keys-hint";
+  keysHint.textContent = "No keyframes yet. Add one at the current time.";
+
+  const keysList = document.createElement("ul");
+  keysList.className = "layers-list keys-list";
+
+  root.append(heading, hint, loopRow, addButton, list, info, keysHeading, addKeyButton, keysHint, keysList);
+
+  let selectedKeyId: number | null = null;
+
+  const buildKeyRow = (key: Keyframe): HTMLLIElement => {
+    const li = document.createElement("li");
+    li.className = "layer-row key-row";
+    li.dataset.keyId = String(key.id);
+    if (key.id === selectedKeyId) li.classList.add("selected");
+
+    const num = document.createElement("span");
+    num.className = "frame-num";
+    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+
+    const makeCoordInput = (axis: "x" | "y"): HTMLInputElement => {
+      const input = document.createElement("input");
+      input.type = "number";
+      input.className = "frame-offset";
+      input.step = "10";
+      input.value = String(Math.round(axis === "x" ? key.x : key.y));
+      input.title = `Keyframe ${axis.toUpperCase()} (scene units)`;
+      input.addEventListener("change", () => {
+        const v = parseFloat(input.value);
+        if (!Number.isFinite(v)) {
+          input.value = String(Math.round(axis === "x" ? key.x : key.y));
+          return;
+        }
+        options.onSetKeyCoordinate(key.id, axis, v);
+      });
+      return input;
+    };
+
+    const coords = document.createElement("span");
+    coords.className = "frame-fields";
+    const xLabel = document.createElement("label");
+    xLabel.className = "frame-field";
+    const xPrefix = document.createElement("span");
+    xPrefix.textContent = "X";
+    xLabel.append(xPrefix, makeCoordInput("x"));
+    const yLabel = document.createElement("label");
+    yLabel.className = "frame-field";
+    const yPrefix = document.createElement("span");
+    yPrefix.textContent = "Y";
+    yLabel.append(yPrefix, makeCoordInput("y"));
+    coords.append(xLabel, yLabel);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "frame-remove";
+    removeButton.textContent = "\u00d7";
+    removeButton.title = "Remove keyframe";
+    removeButton.addEventListener("click", () => options.onRemoveKeyframe(key.id));
+
+    li.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).tagName !== "INPUT") {
+        selectedKeyId = key.id;
+        options.onSelectKeyframe(key.id);
+      }
+    });
+
+    li.append(num, coords, removeButton);
+    return li;
+  };
 
   let dragFromIndex: number | null = null;
 
@@ -202,8 +290,13 @@ export function createFramesPanel(options: {
     addButton.style.display = editable ? "" : "none";
     list.style.display = editable ? "" : "none";
     info.style.display = editable ? "" : "none";
+    keysHeading.style.display = editable ? "" : "none";
+    addKeyButton.style.display = editable ? "" : "none";
     if (!img) {
       list.innerHTML = "";
+      keysList.innerHTML = "";
+      keysHint.style.display = "none";
+      selectedKeyId = null;
       return;
     }
     loopCheckbox.checked = img.anim.loop;
@@ -215,6 +308,16 @@ export function createFramesPanel(options: {
     info.textContent = `${img.anim.frames.length} frame(s) · ${sequenceDurationMs(
       img.anim
     )} ms cycle`;
+
+    // Keyframe rows (sorted by time, as stored in the track).
+    if (selectedKeyId !== null && !img.track.keyframes.some((k) => k.id === selectedKeyId)) {
+      selectedKeyId = null;
+    }
+    keysList.innerHTML = "";
+    for (const key of img.track.keyframes) {
+      keysList.append(buildKeyRow(key));
+    }
+    keysHint.style.display = img.track.keyframes.length === 0 ? "" : "none";
   };
 
   return { element: root, refresh };

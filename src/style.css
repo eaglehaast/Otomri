@@ -533,3 +533,36 @@ body {
   font-size: 0.75rem;
   color: var(--text-muted);
 }
+
+/* --- Keyframe markers on the timeline track (Animation mode) ----------- */
+
+.timeline-track-content {
+  position: absolute;
+  inset: 0;
+  pointer-events: none; /* clicks fall through to the track (seek) */
+}
+
+.key-marker {
+  position: absolute;
+  top: 4px;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  background: #f2c14e;
+  border: 1px solid #0d0f12;
+  transform: rotate(45deg);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.key-marker:hover {
+  background: #ffd97a;
+}
+
+.key-marker.selected {
+  background: #7fb3ff;
+}
+
+.key-marker.dragging {
+  cursor: grabbing;
+}

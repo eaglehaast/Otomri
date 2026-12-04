@@ -10,13 +10,27 @@ const formatTime = (t: number): string => {
   return `${String(s).padStart(2, "0")}.${String(cs).padStart(2, "0")}s`;
 };
 
+export interface TimelineUIOptions {
+  // Optional strip rendered inside the track (e.g. keyframe markers of the
+  // selected object). The UI owns its DOM and refreshes it on every tick, so
+  // callers only need to update the data before calling refresh().
+  buildTrackContent?: () => HTMLElement;
+  // Horizontal pointer position over a track element mapped to seconds.
+  timeFromEvent?: (track: HTMLElement, clientX: number) => number;
+  // Pointer interaction on a marker element (select / drag in time).
+  onMarkerPointerDown?: (marker: HTMLElement, e: PointerEvent) => void;
+}
+
 export interface TimelineUI {
   element: HTMLElement;
   refresh: () => void;
   destroy: () => void;
 }
 
-export function createTimelineUI(timeline: Timeline): TimelineUI {
+export function createTimelineUI(
+  timeline: Timeline,
+  options: TimelineUIOptions = {}
+): TimelineUI {
   const root = document.createElement("div");
   root.className = "timeline-panel";
 
@@ -81,20 +95,43 @@ export function createTimelineUI(timeline: Timeline): TimelineUI {
   const playhead = document.createElement("div");
   playhead.className = "timeline-playhead";
 
+  // Optional content strip (keyframe markers) between ruler and playhead.
+  let trackContent: HTMLElement | null = null;
+  if (options.buildTrackContent) {
+    trackContent = document.createElement("div");
+    trackContent.className = "timeline-track-content";
+  }
+
   const readout = document.createElement("span");
   readout.className = "timeline-readout";
 
-  track.append(ruler, playhead);
+  track.append(ruler);
+  if (trackContent) track.append(trackContent);
+  track.append(playhead);
 
   root.append(controls, track, durationWrap, readout);
 
   const seekFromEvent = (e: PointerEvent) => {
-    const rect = track.getBoundingClientRect();
-    const frac = Math.min(Math.max(0, (e.clientX - rect.left) / rect.width), 1);
-    timeline.seek(frac * timeline.duration);
+    if (options.timeFromEvent) {
+      timeline.seek(options.timeFromEvent(track, e.clientX));
+    } else {
+      const rect = track.getBoundingClientRect();
+      const frac = Math.min(Math.max(0, (e.clientX - rect.left) / rect.width), 1);
+      timeline.seek(frac * timeline.duration);
+    }
   };
 
   const onPointerDown = (e: PointerEvent) => {
+    // Marker interactions (select / drag in time) are handled by the content
+    // strip itself; clicking anywhere else seeks the playhead.
+    const marker = options.onMarkerPointerDown
+      ? (e.target as HTMLElement | null)?.closest?.("[data-key-id]")
+      : null;
+    if (marker && options.onMarkerPointerDown) {
+      e.preventDefault();
+      options.onMarkerPointerDown(marker as HTMLElement, e);
+      return;
+    }
     e.preventDefault();
     track.setPointerCapture(e.pointerId);
     seekFromEvent(e);
@@ -154,6 +191,9 @@ export function createTimelineUI(timeline: Timeline): TimelineUI {
     loopButton.setAttribute("aria-pressed", String(timeline.loop));
     if (document.activeElement !== durationInput) {
       durationInput.value = String(parseFloat(timeline.duration.toFixed(2)));
+    }
+    if (trackContent && options.buildTrackContent) {
+      trackContent.replaceChildren(options.buildTrackContent());
     }
     drawRuler();
   };

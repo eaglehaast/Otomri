@@ -4,6 +4,8 @@
 import type { Scene, Vec2 } from "./scene";
 import type { FrameSequence } from "./frames";
 import { createSequence, makeFrame, nextFrameId } from "./frames";
+import type { PositionTrack } from "./keyframes";
+import { createTrack, nextKeyframeId } from "./keyframes";
 
 export interface ImageSource {
   element: HTMLImageElement;
@@ -19,6 +21,7 @@ export interface PlacedImage {
   width: number; // display size in scene units (scale changes this only)
   height: number;
   anim: FrameSequence; // frame sequence; the original image is its first state
+  track: PositionTrack; // positional keyframes; pos itself is the base position
 }
 
 let nextId = 1;
@@ -63,6 +66,7 @@ export async function importImages(files: File[]): Promise<PlacedImage[]> {
       width: source.naturalWidth,
       height: source.naturalHeight,
       anim: createSequence(makeFrame(source)), // original image = first state
+      track: createTrack(),
     };
   });
 }
@@ -81,6 +85,9 @@ export function duplicateImage(img: PlacedImage): PlacedImage {
       loop: img.anim.loop,
       frames: img.anim.frames.map((f) => ({ ...f, id: nextFrameId() })),
     },
+    track: {
+      keyframes: img.track.keyframes.map((k) => ({ ...k, id: nextKeyframeId() })),
+    },
   };
 }
 
@@ -88,6 +95,8 @@ export function imageRect(img: PlacedImage) {
   return { x: img.pos.x, y: img.pos.y, w: img.width, h: img.height };
 }
 
+// Hit-testing uses the base rectangle: object interaction happens in Scene
+// mode, where keyframe animation is not applied.
 export function hitTestImage(images: PlacedImage[], p: Vec2): PlacedImage | null {
   // Topmost first (last drawn).
   for (let i = images.length - 1; i >= 0; i--) {

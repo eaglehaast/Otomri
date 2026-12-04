@@ -1,6 +1,7 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import { renderScene, hitTestHandle } from "./renderer";
+import { displayRect } from "./render";
 import {
   PlacedImage,
   Corner,
@@ -15,6 +16,12 @@ import { createFramesPanel } from "./frames-ui";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { makeFrame, moveFrame, removeFrame } from "./frames";
+import type { Keyframe } from "./keyframes";
+import {
+  addKeyframe,
+  moveKeyframeToTime,
+  removeKeyframe,
+} from "./keyframes";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
 
@@ -146,7 +153,16 @@ export function renderWorkspace(
 
   const canvas = document.createElement("canvas");
   canvas.className = "stage-canvas";
-  viewport.append(canvas);
+
+  // Overlay for keyframe coordinate editing: a small diamond handle placed at
+  // the selected keyframe's stored coordinates (Animation mode only).
+  const keyOverlay = document.createElement("div");
+  keyOverlay.className = "key-overlay";
+  const keyHandle = document.createElement("div");
+  keyHandle.className = "key-handle";
+  keyOverlay.append(keyHandle);
+
+  viewport.append(canvas, keyOverlay);
 
   canvasColumn.append(viewport);
   body.append(canvasColumn);

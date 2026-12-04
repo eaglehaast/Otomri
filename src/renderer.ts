@@ -4,8 +4,8 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import type { PlacedImage } from "./images";
-import { CORNERS, cornerPos } from "./images";
 import { frameAtTime } from "./frames";
+import { CORNER_LIST, renderOrigin, displayRect, displayCornerPos } from "./render";
 
 const HANDLE_SIZE = 9; // screen px: square corner marker side
 export const HANDLE_HIT = 10; // screen px: grab radius around a corner marker
@@ -19,7 +19,8 @@ export function renderScene(
   images: PlacedImage[] = [],
   selectedId: number | null = null,
   showFrame = true,
-  time = 0 // shared scene time (seconds) used to resolve animated frames
+  time = 0, // shared scene time (seconds) used to resolve animated frames
+  animate = false // apply positional keyframes (Animation mode)
 ): void {
   ctx.clearRect(0, 0, viewportW, viewportH);
 
@@ -58,12 +59,11 @@ export function renderScene(
   ctx.clip();
   for (const img of images) {
     // Resolve the frame active at the shared scene time; objects with a single
-    // frame (no animation) always render their original image, unmoved.
-    const frame = frameAtTime(img.anim, time) ?? { source: img.source, offsetX: 0, offsetY: 0 };
-    const tl = camera.sceneToScreen({
-      x: img.pos.x + frame.offsetX,
-      y: img.pos.y + frame.offsetY,
-    });
+    // frame (no animation) always render their original image. Positional
+    // keyframes shift the object only while animating (Animation mode).
+    const frame = frameAtTime(img.anim, time) ?? { source: img.source };
+    const o = renderOrigin(img, time, animate);
+    const tl = camera.sceneToScreen(o);
     ctx.drawImage(
       frame.source.element,
       tl.x,
@@ -104,7 +104,8 @@ export function renderScene(
   // Selection: bounding box with four corner markers (drawn above the dim layer)
   const selected = images.find((i) => i.id === selectedId);
   if (selected) {
-    const stl = camera.sceneToScreen(selected.pos);
+    const r = displayRect(selected, time, animate);
+    const stl = camera.sceneToScreen({ x: r.x, y: r.y });
     ctx.strokeStyle = "#7fb3ff";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(stl.x, stl.y, selected.width * scale, selected.height * scale);
@@ -112,8 +113,8 @@ export function renderScene(
     ctx.fillStyle = "#7fb3ff";
     ctx.strokeStyle = "#0d0f12";
     ctx.lineWidth = 1;
-    for (const corner of CORNERS) {
-      const c = camera.sceneToScreen(cornerPos(selected, corner));
+    for (const corner of CORNER_LIST) {
+      const c = camera.sceneToScreen(displayCornerPos(selected, corner, time, animate));
       ctx.fillRect(c.x - HANDLE_SIZE / 2, c.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);
       ctx.strokeRect(
         c.x - HANDLE_SIZE / 2,
@@ -129,10 +130,12 @@ export function renderScene(
 export function hitTestHandle(
   camera: Camera,
   img: PlacedImage,
-  screen: { x: number; y: number }
+  screen: { x: number; y: number },
+  t = 0,
+  animate = false
 ): ("nw" | "ne" | "sw" | "se") | null {
-  for (const corner of CORNERS) {
-    const c = camera.sceneToScreen(cornerPos(img, corner));
+  for (const corner of CORNER_LIST) {
+    const c = camera.sceneToScreen(displayCornerPos(img, corner, t, animate));
     if (Math.abs(c.x - screen.x) <= HANDLE_HIT && Math.abs(c.y - screen.y) <= HANDLE_HIT) {
       return corner;
     }
