@@ -230,6 +230,46 @@ export function createFramesPanel(options: {
     return li;
   };
 
+  const buildScaleKeyRow = (key: ScaleKey): HTMLLIElement => {
+    const li = document.createElement("li");
+    li.className = "layer-row key-row";
+
+    const num = document.createElement("span");
+    num.className = "frame-num";
+    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+
+    const pctWrap = document.createElement("label");
+    pctWrap.className = "frame-field";
+    const pctPrefix = document.createElement("span");
+    pctPrefix.textContent = "%";
+    const pctInput = document.createElement("input");
+    pctInput.type = "number";
+    pctInput.className = "frame-offset";
+    pctInput.step = "5";
+    pctInput.min = "1";
+    pctInput.value = String(Math.round(key.value * 100) / 100);
+    pctInput.title = "Scale at this keyframe (% of base size)";
+    pctInput.addEventListener("change", () => {
+      const v = parseFloat(pctInput.value);
+      if (!Number.isFinite(v) || v <= 0) {
+        pctInput.value = String(Math.round(key.value * 100) / 100);
+        return;
+      }
+      options.onSetScaleKeyValue(key.id, v);
+    });
+    pctWrap.append(pctPrefix, pctInput);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "frame-remove";
+    removeButton.textContent = "\u00d7";
+    removeButton.title = "Remove scale keyframe";
+    removeButton.addEventListener("click", () => options.onRemoveScaleKeyframe(key.id));
+
+    li.append(num, pctWrap, removeButton);
+    return li;
+  };
+
   let dragFromIndex: number | null = null;
 
   const clearDropMarks = () => {
@@ -416,6 +456,13 @@ export function createFramesPanel(options: {
       rotKeysList.append(buildRotationKeyRow(key));
     }
     rotHint.style.display = img.rotTrack.keys.length === 0 ? "" : "none";
+
+    // Scale keyframe rows (independent track, sorted by time).
+    scaleKeysList.innerHTML = "";
+    for (const key of img.scaleTrack.keys) {
+      scaleKeysList.append(buildScaleKeyRow(key));
+    }
+    scaleHint.style.display = img.scaleTrack.keys.length === 0 ? "" : "none";
   };
 
   const setSelectedKey = (keyId: number | null) => {
