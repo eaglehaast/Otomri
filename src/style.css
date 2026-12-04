@@ -567,6 +567,20 @@ body {
   cursor: grabbing;
 }
 
+/* Rotation keyframe markers: same mechanism, round shape + distinct color */
+.key-marker.rotation {
+  background: #b48cff;
+  border-radius: 50%;
+  transform: none;
+  margin-left: -6px;
+  width: 12px;
+  height: 12px;
+}
+
+.key-marker.rotation:hover {
+  background: #cbb0ff;
+}
+
 /* Keyframe overlay in Animation mode (canvas coordinates) */
 .key-overlay {
   position: absolute;

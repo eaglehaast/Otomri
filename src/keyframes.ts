@@ -50,7 +50,7 @@ export function hasKeys(track: PositionTrack | null): boolean {
 
 // --- Generic single-track interpolation (shared by all properties) --------
 // Before the first / after the last key -> hold. Between two keys -> linear.
-function interpolate<T>(keys: T[], t: number, value: (k: T) => number): number {
+function interpolate<T extends { time: number }>(keys: T[], t: number, value: (k: T) => number): number {
   if (t <= keys[0].time) return value(keys[0]);
   const last = keys[keys.length - 1];
   if (t >= last.time) return value(last);

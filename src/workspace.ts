@@ -708,6 +708,16 @@ export function renderWorkspace(
       marker.title = `Keyframe at ${parseFloat(key.time.toFixed(2))}s`;
       timelineTrackEl.append(marker);
     }
+    // Rotation keys: same marker mechanism, independent track, distinct look.
+    for (const key of img.rotTrack.keys) {
+      const marker = document.createElement("div");
+      marker.className = "key-marker rotation";
+      marker.dataset.keyId = String(key.id);
+      marker.dataset.track = "rotation";
+      marker.style.left = `${(key.time / timeline.duration) * 100}%`;
+      marker.title = `Rotation ${key.value}\u00b0 at ${parseFloat(key.time.toFixed(2))}s`;
+      timelineTrackEl.append(marker);
+    }
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
