@@ -1,7 +1,7 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
-import { renderScene, hitTestHandle } from "./renderer";
-import { hitTestImage } from "./render";
+import { renderScene, hitTestHandle, hitTestPivot } from "./renderer";
+import { hitTestImage, setPivotKeepingDisplay } from "./render";
 import {
   PlacedImage,
   Corner,
@@ -220,6 +220,15 @@ export function renderWorkspace(
       syncUi();
       requestDraw();
     },
+    // Rotation is a static Scene-mode parameter (numeric editing). It does not
+    // affect keyframes or frame sequences — only the rendered/hit geometry.
+    onSetRotation: (degrees) => {
+      const img = mode === "scene" ? selectedImage() : null;
+      if (!img) return;
+      img.rotation = degrees;
+      syncUi();
+      requestDraw();
+    },
   });
 
   // Frames panel: sequence editor for the object selected in Layers.
@@ -332,7 +341,7 @@ export function renderWorkspace(
   });
 
   let raf = 0;
-  type DragMode = "none" | "frame" | "image" | "resize" | "key";
+  type DragMode = "none" | "frame" | "image" | "resize" | "key" | "pivot";
   let dragMode: DragMode = "none";
   let draggedImage: PlacedImage | null = null;
   let resizeCorner: Corner | null = null;
@@ -463,12 +472,15 @@ export function renderWorkspace(
     // geometry; in Scene mode there is no animation applied (animate=false).
     const animate = mode === "animation";
 
-    // Priority: corner handles of the selection -> image body.
+    // Priority: corner handles of the selection -> pivot dot -> image body.
     const handle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, animate) : null;
     if (handle) {
       dragMode = "resize";
       draggedImage = sel;
       resizeCorner = handle;
+    } else if (sel && mode === "scene" && hitTestPivot(camera, sel, screen)) {
+      dragMode = "pivot";
+      draggedImage = sel;
     } else {
       const hit = hitTestImage(placed, p, timeline.currentTime, animate);
       if (hit) {
@@ -501,6 +513,9 @@ export function renderWorkspace(
       } else if (dragMode === "image" && draggedImage) {
         draggedImage.pos.x += dx;
         draggedImage.pos.y += dy;
+      } else if (dragMode === "pivot" && draggedImage) {
+        // Move the rotation center without visually shifting the image.
+        setPivotKeepingDisplay(draggedImage, pointerScenePos(e), timeline.currentTime, false);
       } else if (dragMode === "resize" && draggedImage && resizeCorner) {
         resizeImagePreservingAspect(draggedImage, resizeCorner, pointerScenePos(e));
       }

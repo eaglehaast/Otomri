@@ -5,10 +5,12 @@ import { Scene } from "./scene";
 import { Camera } from "./camera";
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
-import { CORNER_LIST, renderOrigin, displayRect, displayCornerPos } from "./render";
+import { CORNER_LIST, renderOrigin, displayRect, displayPivot, displayCornerPos } from "./render";
 
 const HANDLE_SIZE = 9; // screen px: square corner marker side
 export const HANDLE_HIT = 10; // screen px: grab radius around a corner marker
+const PIVOT_RADIUS = 5; // screen px: pivot dot radius
+export const PIVOT_HIT = 9; // screen px: grab radius around the pivot dot
 
 export function renderScene(
   ctx: CanvasRenderingContext2D,
@@ -64,13 +66,19 @@ export function renderScene(
     const frame = frameAtTime(img.anim, time) ?? { source: img.source };
     const o = renderOrigin(img, time, animate);
     const tl = camera.sceneToScreen(o);
-    ctx.drawImage(
-      frame.source.element,
-      tl.x,
-      tl.y,
-      img.width * scale,
-      img.height * scale
-    );
+    const pw = img.width * scale;
+    const ph = img.height * scale;
+    if (img.rotation) {
+      // Rotate around the display pivot; geometry mirrors hitTestImage/displayCornerPos.
+      const pv = camera.sceneToScreen(displayPivot(img, time, animate));
+      ctx.save();
+      ctx.translate(pv.x, pv.y);
+      ctx.rotate((img.rotation * Math.PI) / 180);
+      ctx.drawImage(frame.source.element, -pw / 2, -ph / 2, pw, ph);
+      ctx.restore();
+    } else {
+      ctx.drawImage(frame.source.element, tl.x, tl.y, pw, ph);
+    }
   }
   ctx.restore();
 
@@ -101,14 +109,19 @@ export function renderScene(
   ctx.lineWidth = 1;
   ctx.strokeRect(origin.x + 0.5, origin.y + 0.5, sw - 1, sh - 1);
 
-  // Selection: bounding box with four corner markers (drawn above the dim layer)
+  // Selection: rotated bounding box with four corner markers and a pivot dot
+  // (drawn above the dim layer). Same geometry as rendering / hit-testing.
   const selected = images.find((i) => i.id === selectedId);
   if (selected) {
     const r = displayRect(selected, time, animate);
-    const stl = camera.sceneToScreen({ x: r.x, y: r.y });
+    const pv = camera.sceneToScreen(displayPivot(selected, time, animate));
+    ctx.save();
+    ctx.translate(pv.x, pv.y);
+    ctx.rotate((selected.rotation * Math.PI) / 180);
     ctx.strokeStyle = "#7fb3ff";
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(stl.x, stl.y, selected.width * scale, selected.height * scale);
+    ctx.strokeRect(-r.w * scale / 2, -r.h * scale / 2, r.w * scale, r.h * scale);
+    ctx.restore();
 
     ctx.fillStyle = "#7fb3ff";
     ctx.strokeStyle = "#0d0f12";
@@ -123,6 +136,15 @@ export function renderScene(
         HANDLE_SIZE
       );
     }
+
+    // Pivot marker: small dot at the rotation center.
+    ctx.beginPath();
+    ctx.arc(pv.x, pv.y, PIVOT_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffd27f";
+    ctx.fill();
+    ctx.strokeStyle = "#0d0f12";
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 }
 
@@ -141,4 +163,16 @@ export function hitTestHandle(
     }
   }
   return null;
+}
+
+// True if the screen point is over the pivot dot of the image.
+export function hitTestPivot(
+  camera: Camera,
+  img: PlacedImage,
+  screen: { x: number; y: number },
+  t = 0,
+  animate = false
+): boolean {
+  const p = camera.sceneToScreen(displayPivot(img, t, animate));
+  return Math.hypot(p.x - screen.x, p.y - screen.y) <= PIVOT_HIT;
 }

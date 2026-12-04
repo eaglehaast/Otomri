@@ -600,3 +600,50 @@ body {
 .keys-list .key-row.selected {
   outline: 1px solid #7fb3ff;
 }
+
+/* Rotation property editor in the Layers panel */
+.layer-props {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid rgba(214, 218, 225, 0.08);
+}
+
+.prop-label {
+  font-size: 12px;
+  color: #9aa3af;
+}
+
+.rotation-input {
+  width: 64px;
+  background: #0d0f12;
+  color: #e6e9ef;
+  border: 1px solid #2a2f38;
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.rotation-input:disabled {
+  opacity: 0.4;
+}
+
+.rotation-reset {
+  background: #1c2027;
+  color: #e6e9ef;
+  border: 1px solid #2a2f38;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rotation-reset:hover:not(:disabled) {
+  border-color: #7fb3ff;
+}
+
+.rotation-reset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

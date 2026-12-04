@@ -20,8 +20,15 @@ export interface PlacedImage {
   pos: Vec2; // top-left corner in scene coordinates
   width: number; // display size in scene units (scale changes this only)
   height: number;
+  rotation: number; // degrees, around the pivot (static parameter; not animated yet)
+  pivot: Vec2; // rotation pivot in scene coordinates (default: image center)
   anim: FrameSequence; // frame sequence; the original image is its first state
   track: PositionTrack; // positional keyframes; pos itself is the base position
+}
+
+// Pivot at the image center for a given top-left position and size.
+export function centerPivot(pos: Vec2, width: number, height: number): Vec2 {
+  return { x: pos.x + width / 2, y: pos.y + height / 2 };
 }
 
 let nextId = 1;
@@ -65,6 +72,8 @@ export async function importImages(files: File[]): Promise<PlacedImage[]> {
       pos: { x: 0, y: 0 },
       width: source.naturalWidth,
       height: source.naturalHeight,
+      rotation: 0,
+      pivot: centerPivot({ x: 0, y: 0 }, source.naturalWidth, source.naturalHeight),
       anim: createSequence(makeFrame(source)), // original image = first state
       track: createTrack(),
     };
@@ -79,6 +88,8 @@ export function duplicateImage(img: PlacedImage): PlacedImage {
     pos: { x: img.pos.x + 120, y: img.pos.y + 120 },
     width: img.width,
     height: img.height,
+    rotation: img.rotation,
+    pivot: { x: img.pivot.x + 120, y: img.pivot.y + 120 },
     // Same frame sources and settings, but an independent sequence object so
     // later frame edits on one copy don't affect the other.
     anim: {
@@ -91,9 +102,7 @@ export function duplicateImage(img: PlacedImage): PlacedImage {
   };
 }
 
-export function imageRect(img: PlacedImage) {
-  return { x: img.pos.x, y: img.pos.y, w: img.width, h: img.height };
-}
+export type Corner = "nw" | "ne" | "sw" | "se";
 
 // Spread multiple newly added images so they don't stack exactly on top of each other.
 export function placeNewImages(
@@ -104,34 +113,28 @@ export function placeNewImages(
   let count = 0;
   for (let i = startCount; i < images.length; i++) {
     const img = images[i];
-    img.pos = {
-      x: scene.width / 2 - img.width / 2 + count * 120,
-      y: scene.height / 2 - img.height / 2 + count * 120,
-    };
+    const x = scene.width / 2 - img.width / 2 + count * 120;
+    const y = scene.height / 2 - img.height / 2 + count * 120;
+    img.pos = { x, y };
+    // Pivot follows the new placement (still at the image center).
+    img.pivot = centerPivot(img.pos, img.width, img.height);
     count++;
   }
 }
 
-export type Corner = "nw" | "ne" | "sw" | "se";
-
-export const CORNERS: Corner[] = ["nw", "ne", "sw", "se"];
-
-// Corner marker position in scene coordinates.
-export function cornerPos(img: PlacedImage, corner: Corner): Vec2 {
-  return {
-    x: corner === "nw" || corner === "sw" ? img.pos.x : img.pos.x + img.width,
-    y: corner === "nw" || corner === "ne" ? img.pos.y : img.pos.y + img.height,
-  };
-}
-
 // Resize with preserved aspect ratio: the opposite corner stays fixed.
 // Only display size changes; the original image source is untouched.
+// The pivot keeps its relative position inside the image.
 export function resizeImagePreservingAspect(
   img: PlacedImage,
   corner: Corner,
   p: Vec2
 ): void {
-  const anchor = cornerPos(img, corner === "nw" ? "se" : corner === "ne" ? "sw" : "nw");
+  const anchor =
+    corner === "nw" ? { x: img.pos.x + img.width, y: img.pos.y + img.height }
+    : corner === "ne" ? { x: img.pos.x, y: img.pos.y + img.height }
+    : corner === "sw" ? { x: img.pos.x + img.width, y: img.pos.y }
+    : { x: img.pos.x, y: img.pos.y };
   const aspect = img.source.naturalWidth / img.source.naturalHeight;
   let w = Math.abs(p.x - anchor.x);
   let h = w / aspect;
@@ -141,7 +144,11 @@ export function resizeImagePreservingAspect(
   }
   const left = corner === "nw" || corner === "sw" ? anchor.x - w : anchor.x;
   const top = corner === "nw" || corner === "ne" ? anchor.y - h : anchor.y;
+  // Preserve the pivot's normalized offset within the image rectangle.
+  const relX = (img.pivot.x - img.pos.x) / img.width;
+  const relY = (img.pivot.y - img.pos.y) / img.height;
   img.width = w;
   img.height = h;
   img.pos = { x: left, y: top };
+  img.pivot = { x: left + relX * w, y: top + relY * h };
 }
