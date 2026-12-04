@@ -14,6 +14,7 @@ export interface LayersPanel {
 export function createLayersPanel(options: {
   onSelect: (id: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
+  onSetRotation: (degrees: number) => void;
 }): LayersPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel";
@@ -25,7 +26,38 @@ export function createLayersPanel(options: {
   const list = document.createElement("ul");
   list.className = "layers-list";
 
-  root.append(heading, list);
+  // Rotation property editor for the selected object (Scene mode only).
+  const props = document.createElement("div");
+  props.className = "layer-props";
+
+  const rotLabel = document.createElement("label");
+  rotLabel.className = "prop-label";
+  rotLabel.textContent = "Rotation";
+
+  const rotInput = document.createElement("input");
+  rotInput.type = "number";
+  rotInput.className = "rotation-input";
+  rotInput.step = "1";
+  rotInput.title = "Rotation angle in degrees";
+  rotInput.disabled = true;
+
+  const resetRot = document.createElement("button");
+  resetRot.type = "button";
+  resetRot.className = "rotation-reset";
+  resetRot.textContent = "0°";
+  resetRot.title = "Reset rotation";
+  resetRot.disabled = true;
+
+  rotInput.addEventListener("change", () => {
+    options.onSetRotation(Number(rotInput.value) || 0);
+  });
+  rotInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") rotInput.blur();
+  });
+  resetRot.addEventListener("click", () => options.onSetRotation(0));
+
+  props.append(rotLabel, rotInput, resetRot);
+  root.append(heading, list, props);
 
   let dragFromIndex: number | null = null;
 
@@ -114,6 +146,14 @@ export function createLayersPanel(options: {
       const li = buildRow(images[i], images.length - 1 - i);
       if (images[i].id === selectedId) li.classList.add("selected");
       list.append(li);
+    }
+    // Rotation editor reflects the selection (disabled when nothing is picked).
+    // Never write back while the user is typing into the field.
+    const sel = images.find((img) => img.id === selectedId) ?? null;
+    rotInput.disabled = !sel;
+    resetRot.disabled = !sel;
+    if (document.activeElement !== rotInput) {
+      rotInput.value = sel ? String(Math.round(sel.rotation)) : "0";
     }
   };
 

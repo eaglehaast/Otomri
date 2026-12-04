@@ -5,8 +5,9 @@
 
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
-import { positionAtTime } from "./keyframes";
+import { positionAtTime, rotationAtTime, scaleAtTime } from "./keyframes";
 import type { Corner } from "./images";
+import type { Vec2 } from "./scene";
 
 export const CORNER_LIST: Corner[] = ["nw", "ne", "sw", "se"];
 
@@ -19,22 +20,96 @@ export function renderOrigin(img: PlacedImage, t: number, animate: boolean) {
   return { x: pos.x + (frame?.offsetX ?? 0), y: pos.y + (frame?.offsetY ?? 0) };
 }
 
+// Displayed rotation angle (degrees) at scene time t.
+// animate=false (Scene/Camera modes) -> the static img.rotation parameter;
+// in Animation mode the rotation keyframe track overrides it when present.
+// Single source of truth for rendering, selection box and hit-testing.
+export function displayRotation(img: PlacedImage, t: number, animate: boolean): number {
+  return animate ? rotationAtTime(img, t) : img.rotation;
+}
+
+// Displayed scale factor (1 = 100% of base size) at scene time t.
+// Same rule as displayRotation: keyframes apply only while animating.
+export function displayScale(img: PlacedImage, t: number, animate: boolean): number {
+  return animate ? scaleAtTime(img, t) / 100 : 1;
+}
+
 // Displayed rectangle in scene coordinates at time t.
 export function displayRect(img: PlacedImage, t: number, animate: boolean) {
   const o = renderOrigin(img, t, animate);
-  return { x: o.x, y: o.y, w: img.width, h: img.height };
+  const s = displayScale(img, t, animate);
+  return { x: o.x, y: o.y, w: img.width * s, h: img.height * s };
 }
 
-// Corner marker position in scene coordinates at time t.
+// Pivot in scene coordinates at time t: the stored pivot translated by the
+// difference between the displayed top-left and the base pos. This keeps the
+// pivot visually attached to the image center (its default) while position
+// keyframes / frame offsets move the object — no parallel coordinate system.
+export function displayPivot(img: PlacedImage, t: number, animate: boolean): Vec2 {
+  const o = renderOrigin(img, t, animate);
+  return { x: img.pivot.x + (o.x - img.pos.x), y: img.pivot.y + (o.y - img.pos.y) };
+}
+
+// Rotation helpers: rotating a point around the display pivot by the displayed angle.
+export function rotateAround(p: Vec2, pivot: Vec2, deg: number): Vec2 {
+  if (!deg) return p;
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = p.x - pivot.x;
+  const dy = p.y - pivot.y;
+  return { x: pivot.x + dx * cos - dy * sin, y: pivot.y + dx * sin + dy * cos };
+}
+
+function invertAround(p: Vec2, pivot: Vec2, deg: number): Vec2 {
+  return rotateAround(p, pivot, -deg);
+}
+
+// Topmost image whose rotated display rectangle contains the scene point p.
+// Same geometry as rendering — single source of truth.
+export function hitTestImage(
+  images: PlacedImage[],
+  p: Vec2,
+  t: number,
+  animate: boolean
+): PlacedImage | null {
+  // Topmost first (last drawn).
+  for (let i = images.length - 1; i >= 0; i--) {
+    const img = images[i];
+    const r = displayRect(img, t, animate);
+    const local = invertAround(p, displayPivot(img, t, animate), displayRotation(img, t, animate));
+    if (local.x >= r.x && local.x <= r.x + r.w && local.y >= r.y && local.y <= r.y + r.h) {
+      return img;
+    }
+  }
+  return null;
+}
+
+// Corner marker position in scene coordinates at time t (rotation applied).
 export function displayCornerPos(
   img: PlacedImage,
   corner: Corner,
   t: number,
   animate: boolean
-) {
+): Vec2 {
   const r = displayRect(img, t, animate);
-  return {
+  const base = {
     x: corner === "nw" || corner === "sw" ? r.x : r.x + r.w,
     y: corner === "nw" || corner === "ne" ? r.y : r.y + r.h,
   };
+  return rotateAround(base, displayPivot(img, t, animate), displayRotation(img, t, animate));
+}
+
+// Move the pivot so the rotated image stays visually in place: the pre-rotation
+// rectangle is repositioned such that the pivot lands on the requested point.
+export function setPivotKeepingDisplay(img: PlacedImage, target: Vec2, t: number, animate: boolean): void {
+  const oldPivot = displayPivot(img, t, animate);
+  const delta = { x: target.x - oldPivot.x, y: target.y - oldPivot.y };
+  img.pivot = { x: img.pivot.x + delta.x, y: img.pivot.y + delta.y };
+  // Compensate the base position so the displayed rectangle does not shift.
+  img.pos = { x: img.pos.x + delta.x, y: img.pos.y + delta.y };
+  for (const k of img.track.keyframes) {
+    k.x += delta.x;
+    k.y += delta.y;
+  }
 }

@@ -6,7 +6,7 @@
 import type { PlacedImage } from "./images";
 import type { FrameSequence } from "./frames";
 import { sequenceDurationMs } from "./frames";
-import type { Keyframe } from "./keyframes";
+import type { Keyframe, RotationKey, ScaleKey } from "./keyframes";
 
 export interface FramesPanel {
   element: HTMLElement;
@@ -28,6 +28,14 @@ export function createFramesPanel(options: {
   onSelectKeyframe: (keyId: number | null) => void;
   onSetKeyCoordinate: (keyId: number, axis: "x" | "y", value: number) => void;
   onRemoveKeyframe: (keyId: number) => void;
+  // Rotation keyframes: an independent track over the same time mechanism.
+  onAddRotationKeyframe: () => void;
+  onSetRotationKeyValue: (keyId: number, degrees: number) => void;
+  onRemoveRotationKeyframe: (keyId: number) => void;
+  // Scale keyframes: another independent track (% of base size).
+  onAddScaleKeyframe: () => void;
+  onSetScaleKeyValue: (keyId: number, percent: number) => void;
+  onRemoveScaleKeyframe: (keyId: number) => void;
 }): FramesPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel frames-panel";
@@ -79,7 +87,48 @@ export function createFramesPanel(options: {
   const keysList = document.createElement("ul");
   keysList.className = "layers-list keys-list";
 
-  root.append(heading, hint, loopRow, addButton, list, info, keysHeading, addKeyButton, keysHint, keysList);
+  // --- Rotation keyframes of the selected object --------------------------
+  const rotHeading = document.createElement("h3");
+  rotHeading.className = "layers-heading";
+  rotHeading.textContent = "Rotation Keyframes";
+
+  const addRotKeyButton = document.createElement("button");
+  addRotKeyButton.type = "button";
+  addRotKeyButton.className = "frames-add-button keyframe-add";
+  addRotKeyButton.textContent = "Add Rotation Key";
+  addRotKeyButton.addEventListener("click", () => options.onAddRotationKeyframe());
+
+  const rotHint = document.createElement("p");
+  rotHint.className = "frames-hint keys-hint";
+  rotHint.textContent = "No rotation keyframes yet. Add one at the current time.";
+
+  const rotKeysList = document.createElement("ul");
+  rotKeysList.className = "layers-list keys-list";
+
+  // --- Scale keyframes of the selected object -----------------------------
+  const scaleHeading = document.createElement("h3");
+  scaleHeading.className = "layers-heading";
+  scaleHeading.textContent = "Scale Keyframes";
+
+  const addScaleKeyButton = document.createElement("button");
+  addScaleKeyButton.type = "button";
+  addScaleKeyButton.className = "frames-add-button keyframe-add";
+  addScaleKeyButton.textContent = "Add Scale Key";
+  addScaleKeyButton.addEventListener("click", () => options.onAddScaleKeyframe());
+
+  const scaleHint = document.createElement("p");
+  scaleHint.className = "frames-hint keys-hint";
+  scaleHint.textContent = "No scale keyframes yet. Add one at the current time.";
+
+  const scaleKeysList = document.createElement("ul");
+  scaleKeysList.className = "layers-list keys-list";
+
+  root.append(
+    heading, hint, loopRow, addButton, list, info,
+    keysHeading, addKeyButton, keysHint, keysList,
+    rotHeading, addRotKeyButton, rotHint, rotKeysList,
+    scaleHeading, addScaleKeyButton, scaleHint, scaleKeysList
+  );
 
   let selectedKeyId: number | null = null;
 
@@ -139,6 +188,85 @@ export function createFramesPanel(options: {
     });
 
     li.append(num, coords, removeButton);
+    return li;
+  };
+
+  const buildRotationKeyRow = (key: RotationKey): HTMLLIElement => {
+    const li = document.createElement("li");
+    li.className = "layer-row key-row";
+
+    const num = document.createElement("span");
+    num.className = "frame-num";
+    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+
+    const angleWrap = document.createElement("label");
+    angleWrap.className = "frame-field";
+    const anglePrefix = document.createElement("span");
+    anglePrefix.textContent = "\u00b0";
+    const angleInput = document.createElement("input");
+    angleInput.type = "number";
+    angleInput.className = "frame-offset";
+    angleInput.step = "1";
+    angleInput.value = String(Math.round(key.value * 100) / 100);
+    angleInput.title = "Rotation angle at this keyframe (degrees)";
+    angleInput.addEventListener("change", () => {
+      const v = parseFloat(angleInput.value);
+      if (!Number.isFinite(v)) {
+        angleInput.value = String(Math.round(key.value * 100) / 100);
+        return;
+      }
+      options.onSetRotationKeyValue(key.id, v);
+    });
+    angleWrap.append(anglePrefix, angleInput);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "frame-remove";
+    removeButton.textContent = "\u00d7";
+    removeButton.title = "Remove rotation keyframe";
+    removeButton.addEventListener("click", () => options.onRemoveRotationKeyframe(key.id));
+
+    li.append(num, angleWrap, removeButton);
+    return li;
+  };
+
+  const buildScaleKeyRow = (key: ScaleKey): HTMLLIElement => {
+    const li = document.createElement("li");
+    li.className = "layer-row key-row";
+
+    const num = document.createElement("span");
+    num.className = "frame-num";
+    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+
+    const pctWrap = document.createElement("label");
+    pctWrap.className = "frame-field";
+    const pctPrefix = document.createElement("span");
+    pctPrefix.textContent = "%";
+    const pctInput = document.createElement("input");
+    pctInput.type = "number";
+    pctInput.className = "frame-offset";
+    pctInput.step = "5";
+    pctInput.min = "1";
+    pctInput.value = String(Math.round(key.value * 100) / 100);
+    pctInput.title = "Scale at this keyframe (% of base size)";
+    pctInput.addEventListener("change", () => {
+      const v = parseFloat(pctInput.value);
+      if (!Number.isFinite(v) || v <= 0) {
+        pctInput.value = String(Math.round(key.value * 100) / 100);
+        return;
+      }
+      options.onSetScaleKeyValue(key.id, v);
+    });
+    pctWrap.append(pctPrefix, pctInput);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "frame-remove";
+    removeButton.textContent = "\u00d7";
+    removeButton.title = "Remove scale keyframe";
+    removeButton.addEventListener("click", () => options.onRemoveScaleKeyframe(key.id));
+
+    li.append(num, pctWrap, removeButton);
     return li;
   };
 
@@ -291,10 +419,14 @@ export function createFramesPanel(options: {
     info.style.display = editable ? "" : "none";
     keysHeading.style.display = editable ? "" : "none";
     addKeyButton.style.display = editable ? "" : "none";
+    rotHeading.style.display = editable ? "" : "none";
+    addRotKeyButton.style.display = editable ? "" : "none";
     if (!img) {
       list.innerHTML = "";
       keysList.innerHTML = "";
+      rotKeysList.innerHTML = "";
       keysHint.style.display = "none";
+      rotHint.style.display = "none";
       selectedKeyId = null;
       return;
     }
@@ -317,6 +449,20 @@ export function createFramesPanel(options: {
       keysList.append(buildKeyRow(key));
     }
     keysHint.style.display = img.track.keyframes.length === 0 ? "" : "none";
+
+    // Rotation keyframe rows (independent track, sorted by time).
+    rotKeysList.innerHTML = "";
+    for (const key of img.rotTrack.keys) {
+      rotKeysList.append(buildRotationKeyRow(key));
+    }
+    rotHint.style.display = img.rotTrack.keys.length === 0 ? "" : "none";
+
+    // Scale keyframe rows (independent track, sorted by time).
+    scaleKeysList.innerHTML = "";
+    for (const key of img.scaleTrack.keys) {
+      scaleKeysList.append(buildScaleKeyRow(key));
+    }
+    scaleHint.style.display = img.scaleTrack.keys.length === 0 ? "" : "none";
   };
 
   const setSelectedKey = (keyId: number | null) => {

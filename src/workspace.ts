@@ -1,11 +1,11 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
-import { renderScene, hitTestHandle } from "./renderer";
+import { renderScene, hitTestHandle, hitTestPivot } from "./renderer";
+import { hitTestImage, setPivotKeepingDisplay, displayScale } from "./render";
 import {
   PlacedImage,
   Corner,
   importImages,
-  hitTestImage,
   placeNewImages,
   duplicateImage,
   resizeImagePreservingAspect,
@@ -15,11 +15,17 @@ import { createFramesPanel } from "./frames-ui";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { makeFrame, moveFrame, removeFrame } from "./frames";
-import type { Keyframe } from "./keyframes";
+import type { Keyframe, RotationKey, ScaleKey } from "./keyframes";
 import {
   addKeyframe,
   moveKeyframeToTime,
   removeKeyframe,
+  addRotationKeyframe,
+  moveRotationKeyToTime,
+  removeRotationKeyframe,
+  addScaleKeyframe,
+  moveScaleKeyToTime,
+  removeScaleKeyframe,
 } from "./keyframes";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
@@ -220,6 +226,15 @@ export function renderWorkspace(
       syncUi();
       requestDraw();
     },
+    // Rotation is a static Scene-mode parameter (numeric editing). It does not
+    // affect keyframes or frame sequences — only the rendered/hit geometry.
+    onSetRotation: (degrees) => {
+      const img = mode === "scene" ? selectedImage() : null;
+      if (!img) return;
+      img.rotation = degrees;
+      syncUi();
+      requestDraw();
+    },
   });
 
   // Frames panel: sequence editor for the object selected in Layers.
@@ -294,6 +309,56 @@ export function renderWorkspace(
       else syncUi();
       requestDraw();
     },
+    // Rotation keyframes of the selected object: an independent track that
+    // reuses the same time mechanism. Editing a key never touches the base
+    // img.rotation parameter (Scene-mode data).
+    onAddRotationKeyframe: () => {
+      const img = selectedImage();
+      if (!img) return;
+      addRotationKeyframe(img.rotTrack, img, timeline.currentTime);
+      syncUi();
+      requestDraw();
+    },
+    onSetRotationKeyValue: (keyId, degrees) => {
+      const img = selectedImage();
+      const key = img?.rotTrack.keys.find((k) => k.id === keyId);
+      if (!key) return;
+      key.value = degrees;
+      syncUi();
+      requestDraw();
+    },
+    onRemoveRotationKeyframe: (keyId) => {
+      const img = selectedImage();
+      if (!img) return;
+      removeRotationKeyframe(img.rotTrack, keyId);
+      syncUi();
+      requestDraw();
+    },
+    // Scale keyframes of the selected object: a third independent track over
+    // the same mechanism. Values are percents of the base display size; the
+    // base width/height themselves are never modified by playback.
+    onAddScaleKeyframe: () => {
+      const img = selectedImage();
+      if (!img) return;
+      addScaleKeyframe(img.scaleTrack, img, timeline.currentTime);
+      syncUi();
+      requestDraw();
+    },
+    onSetScaleKeyValue: (keyId, percent) => {
+      const img = selectedImage();
+      const key = img?.scaleTrack.keys.find((k) => k.id === keyId);
+      if (!key) return;
+      key.value = Math.max(1, percent);
+      syncUi();
+      requestDraw();
+    },
+    onRemoveScaleKeyframe: (keyId) => {
+      const img = selectedImage();
+      if (!img) return;
+      removeScaleKeyframe(img.scaleTrack, keyId);
+      syncUi();
+      requestDraw();
+    },
   });
 
   sidePanels.append(layersPanel.element, framesPanel.element);
@@ -332,7 +397,7 @@ export function renderWorkspace(
   });
 
   let raf = 0;
-  type DragMode = "none" | "frame" | "image" | "resize" | "key";
+  type DragMode = "none" | "frame" | "image" | "resize" | "key" | "pivot";
   let dragMode: DragMode = "none";
   let draggedImage: PlacedImage | null = null;
   let resizeCorner: Corner | null = null;
@@ -397,12 +462,13 @@ export function renderWorkspace(
     }
     if (img && key) {
       const ktl = camera.sceneToScreen({ x: key.x, y: key.y });
+      const s = displayScale(img, timeline.currentTime, true);
       const ghost = document.createElement("div");
       ghost.className = "key-ghost";
       ghost.style.left = `${ktl.x}px`;
       ghost.style.top = `${ktl.y}px`;
-      ghost.style.width = `${img.width * scale}px`;
-      ghost.style.height = `${img.height * scale}px`;
+      ghost.style.width = `${img.width * s * scale}px`;
+      ghost.style.height = `${img.height * s * scale}px`;
       keyOverlay.append(ghost);
       keyOverlay.style.display = "";
       keyHandle.style.display = "";
@@ -459,14 +525,21 @@ export function renderWorkspace(
 
     const sel = selectedImage();
 
-    // Priority: corner handles of the selection -> image body.
-    const handle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, mode === "animation") : null;
+    // In Animation mode interaction follows the displayed (interpolated)
+    // geometry; in Scene mode there is no animation applied (animate=false).
+    const animate = mode === "animation";
+
+    // Priority: corner handles of the selection -> pivot dot -> image body.
+    const handle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, animate) : null;
     if (handle) {
       dragMode = "resize";
       draggedImage = sel;
       resizeCorner = handle;
+    } else if (sel && mode === "scene" && hitTestPivot(camera, sel, screen)) {
+      dragMode = "pivot";
+      draggedImage = sel;
     } else {
-      const hit = hitTestImage(placed, p);
+      const hit = hitTestImage(placed, p, timeline.currentTime, animate);
       if (hit) {
         dragMode = "image";
         draggedImage = hit;
@@ -497,6 +570,9 @@ export function renderWorkspace(
       } else if (dragMode === "image" && draggedImage) {
         draggedImage.pos.x += dx;
         draggedImage.pos.y += dy;
+      } else if (dragMode === "pivot" && draggedImage) {
+        // Move the rotation center without visually shifting the image.
+        setPivotKeepingDisplay(draggedImage, pointerScenePos(e), timeline.currentTime, false);
       } else if (dragMode === "resize" && draggedImage && resizeCorner) {
         resizeImagePreservingAspect(draggedImage, resizeCorner, pointerScenePos(e));
       }
@@ -513,12 +589,13 @@ export function renderWorkspace(
         return;
       }
       const sel = selectedImage();
-      const overHandle = sel ? hitTestHandle(camera, sel, screen) !== null : false;
+      // Only Scene mode reaches this branch; animation is never applied here.
+      const overHandle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, false) !== null : false;
       canvas.classList.remove("frame-hover");
       canvas.classList.toggle("resize-hover", overHandle);
       canvas.classList.toggle(
         "image-hover",
-        !overHandle && hitTestImage(placed, p) !== null
+        !overHandle && hitTestImage(placed, p, timeline.currentTime, false) !== null
       );
     }
   });
@@ -571,9 +648,12 @@ export function renderWorkspace(
   keyHandle.addEventListener("pointercancel", endKeyDrag);
 
   // Timeline markers of the selected object: click seeks, horizontal drag
-  // moves the keyframe in time (coordinates stay unchanged).
+  // moves the keyframe in time (coordinates stay unchanged). Position,
+  // rotation and scale tracks are independent but share this interaction
+  // mechanism.
   let timelineTrackEl: HTMLElement | null = null;
-  let draggedTimelineKey: Keyframe | null = null;
+  let draggedTimelineKey: Keyframe | RotationKey | ScaleKey | null = null;
+  let draggingTrack: "position" | "rotation" | "scale" = "position";
 
   const timelineTimeFromX = (clientX: number): number => {
     if (!timelineTrackEl) return timeline.currentTime;
@@ -589,10 +669,19 @@ export function renderWorkspace(
     const marker = (e.target as HTMLElement | null)?.closest?.("[data-key-id]") as HTMLElement | null;
     timeline.seek(timelineTimeFromX(e.clientX));
     if (marker) {
-      const key = img.track.keyframes.find((k) => k.id === Number(marker.dataset.keyId));
+      const id = Number(marker.dataset.keyId);
+      const track = (marker.dataset.track ?? "position") as "position" | "rotation" | "scale";
+      const key =
+        track === "rotation"
+          ? img.rotTrack.keys.find((k) => k.id === id)
+          : track === "scale"
+            ? img.scaleTrack.keys.find((k) => k.id === id)
+            : img.track.keyframes.find((k) => k.id === id);
       if (key) {
         draggedTimelineKey = key;
-        selectKeyframe(key.id);
+        draggingTrack = track;
+        if (track === "position") selectKeyframe(id); // position keys drive the overlay
+        else syncUi();
         timelineTrackEl?.setPointerCapture(e.pointerId);
       }
     }
@@ -600,12 +689,21 @@ export function renderWorkspace(
   const onTimelinePointerMove = (e: PointerEvent) => {
     if (!draggedTimelineKey || !timelineTrackEl) return;
     if (!timelineTrackEl.hasPointerCapture(e.pointerId)) return;
-    moveKeyframeToTime(selectedImage()!.track, draggedTimelineKey, timelineTimeFromX(e.clientX), timeline.duration);
+    const img = selectedImage()!;
+    const t = timelineTimeFromX(e.clientX);
+    if (draggingTrack === "rotation") {
+      moveRotationKeyToTime(img.rotTrack, draggedTimelineKey as RotationKey, t, timeline.duration);
+    } else if (draggingTrack === "scale") {
+      moveScaleKeyToTime(img.scaleTrack, draggedTimelineKey as ScaleKey, t, timeline.duration);
+    } else {
+      moveKeyframeToTime(img.track, draggedTimelineKey as Keyframe, t, timeline.duration);
+    }
     framesPanel.refresh(placed, selectedId); // sync the time label while dragging
     requestDraw();
   };
   const onTimelinePointerUp = (e: PointerEvent) => {
     draggedTimelineKey = null;
+    draggingTrack = "position";
     if (timelineTrackEl?.hasPointerCapture(e.pointerId)) {
       timelineTrackEl.releasePointerCapture(e.pointerId);
     }
@@ -643,6 +741,26 @@ export function renderWorkspace(
       marker.dataset.keyId = String(key.id);
       marker.style.left = `${(key.time / timeline.duration) * 100}%`;
       marker.title = `Keyframe at ${parseFloat(key.time.toFixed(2))}s`;
+      timelineTrackEl.append(marker);
+    }
+    // Rotation keys: same marker mechanism, independent track, distinct look.
+    for (const key of img.rotTrack.keys) {
+      const marker = document.createElement("div");
+      marker.className = "key-marker rotation";
+      marker.dataset.keyId = String(key.id);
+      marker.dataset.track = "rotation";
+      marker.style.left = `${(key.time / timeline.duration) * 100}%`;
+      marker.title = `Rotation ${key.value}\u00b0 at ${parseFloat(key.time.toFixed(2))}s`;
+      timelineTrackEl.append(marker);
+    }
+    // Scale keys: same mechanism again, third distinct look.
+    for (const key of img.scaleTrack.keys) {
+      const marker = document.createElement("div");
+      marker.className = "key-marker scale";
+      marker.dataset.keyId = String(key.id);
+      marker.dataset.track = "scale";
+      marker.style.left = `${(key.time / timeline.duration) * 100}%`;
+      marker.title = `Scale ${key.value}% at ${parseFloat(key.time.toFixed(2))}s`;
       timelineTrackEl.append(marker);
     }
   };
