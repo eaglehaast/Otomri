@@ -1,6 +1,14 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import { renderScene } from "./renderer";
+import {
+  PlacedImage,
+  importImages,
+  hitTestImage,
+  placeNewImages,
+} from "./images";
+
+const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
 
 export function renderWorkspace(
   technique: string,
@@ -15,14 +23,42 @@ export function renderWorkspace(
   const backButton = document.createElement("button");
   backButton.className = "back-button";
   backButton.type = "button";
-  backButton.textContent = "← Main Menu";
+  backButton.textContent = "\u2190 Main Menu";
   backButton.addEventListener("click", onBackToMenu);
 
   const title = document.createElement("h2");
   title.className = "workspace-title";
   title.textContent = technique;
 
-  header.append(backButton, title);
+  const addImageButton = document.createElement("button");
+  addImageButton.className = "add-image-button";
+  addImageButton.type = "button";
+  addImageButton.textContent = "Add Image";
+
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.accept = "image/png,image/jpeg,image/webp";
+  fileInput.multiple = true;
+  fileInput.className = "hidden-file-input";
+  fileInput.addEventListener("change", async () => {
+    const files = Array.from(fileInput.files ?? []);
+    fileInput.value = "";
+    if (files.length === 0) return;
+    try {
+      const images = await importImages(files);
+      const startCount = placed.length;
+      placed.push(...images);
+      placeNewImages(placed, scene, startCount);
+      if (images.length > 0) {
+        selectedId = images[images.length - 1].id;
+      }
+      requestDraw();
+    } catch (err) {
+      console.error(err);
+    }
+  });
+
+  header.append(backButton, title, addImageButton, fileInput);
 
   const viewport = document.createElement("main");
   viewport.className = "canvas";
@@ -37,8 +73,13 @@ export function renderWorkspace(
   const camera = new Camera();
   const ctx = canvas.getContext("2d");
 
+  const placed: PlacedImage[] = [];
+  let selectedId: number | null = null;
+
   let raf = 0;
-  let dragging = false;
+  type DragMode = "none" | "frame" | "image";
+  let dragMode: DragMode = "none";
+  let draggedImage: PlacedImage | null = null;
   let lastPointer: { x: number; y: number } | null = null;
 
   const requestDraw = () => {
@@ -63,7 +104,7 @@ export function renderWorkspace(
     canvas.style.height = `${h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     camera.fit(scene, w, h);
-    renderScene(ctx, scene, camera, w, h);
+    renderScene(ctx, scene, camera, w, h, placed, selectedId);
   };
 
   const pointerScenePos = (e: PointerEvent) => {
@@ -71,37 +112,88 @@ export function renderWorkspace(
     return camera.screenToScene({ x: e.clientX - rect.left, y: e.clientY - rect.top });
   };
 
+  const pointerScreenPos = (e: PointerEvent) => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
+  // Distance in screen px from a point to the frame border.
+  const distanceToFrameBorder = (screen: { x: number; y: number }): number => {
+    const r = scene.frameRect();
+    const tl = camera.sceneToScreen({ x: r.x, y: r.y });
+    const fw = r.w * camera.getScale();
+    const fh = r.h * camera.getScale();
+    const dx = Math.max(tl.x - screen.x, 0, screen.x - (tl.x + fw));
+    const dy = Math.max(tl.y - screen.y, 0, screen.y - (tl.y + fh));
+    return Math.hypot(dx, dy);
+  };
+
+  addImageButton.addEventListener("click", () => fileInput.click());
+
   canvas.addEventListener("pointerdown", (e) => {
     if (!ctx) return;
     const p = pointerScenePos(e);
-    if (scene.isInsideFrame(p)) {
-      dragging = true;
+    const screen = pointerScreenPos(e);
+
+    // Frame border takes priority: dragging it moves the frame/camera.
+    if (distanceToFrameBorder(screen) <= FRAME_EDGE_HIT) {
+      dragMode = "frame";
+    } else {
+      const hit = hitTestImage(placed, p);
+      if (hit) {
+        dragMode = "image";
+        draggedImage = hit;
+        // Bring selected image to top so it stays fully visible.
+        const idx = placed.indexOf(hit);
+        placed.splice(idx, 1);
+        placed.push(hit);
+        selectedId = hit.id;
+      } else {
+        dragMode = "none";
+        selectedId = null;
+      }
+    }
+
+    if (dragMode !== "none") {
       lastPointer = { x: e.clientX, y: e.clientY };
       canvas.setPointerCapture(e.pointerId);
-      canvas.classList.add("frame-dragging");
     }
+    canvas.classList.toggle("frame-dragging", dragMode === "frame");
+    canvas.classList.toggle("image-dragging", dragMode === "image");
+    requestDraw();
   });
 
   canvas.addEventListener("pointermove", (e) => {
     if (!ctx) return;
-    if (dragging && lastPointer) {
+    if (dragMode !== "none" && lastPointer) {
       const scale = camera.getScale();
-      scene.moveFrameBy(
-        (e.clientX - lastPointer.x) / scale,
-        (e.clientY - lastPointer.y) / scale
-      );
+      const dx = (e.clientX - lastPointer.x) / scale;
+      const dy = (e.clientY - lastPointer.y) / scale;
+      if (dragMode === "frame") {
+        scene.moveFrameBy(dx, dy);
+      } else if (draggedImage) {
+        draggedImage.pos.x += dx;
+        draggedImage.pos.y += dy;
+      }
       lastPointer = { x: e.clientX, y: e.clientY };
       requestDraw();
     } else {
-      const inside = scene.isInsideFrame(pointerScenePos(e));
-      canvas.classList.toggle("frame-hover", inside);
+      const p = pointerScenePos(e);
+      const screen = pointerScreenPos(e);
+      const nearBorder = distanceToFrameBorder(screen) <= FRAME_EDGE_HIT;
+      canvas.classList.toggle("frame-hover", nearBorder);
+      canvas.classList.toggle(
+        "image-hover",
+        !nearBorder && hitTestImage(placed, p) !== null
+      );
     }
   });
 
   const endDrag = (e: PointerEvent) => {
-    dragging = false;
+    dragMode = "none";
+    draggedImage = null;
     lastPointer = null;
-    canvas.classList.remove("frame-dragging");
+    canvas.classList.remove("frame-dragging", "image-dragging");
     if (canvas.hasPointerCapture(e.pointerId)) {
       canvas.releasePointerCapture(e.pointerId);
     }
@@ -109,6 +201,19 @@ export function renderWorkspace(
 
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Delete" || selectedId === null) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+      return;
+    }
+    const idx = placed.findIndex((i) => i.id === selectedId);
+    if (idx !== -1) placed.splice(idx, 1);
+    selectedId = null;
+    requestDraw();
+  };
+  window.addEventListener("keydown", onKeyDown);
 
   const resizeObserver = new ResizeObserver(requestDraw);
   resizeObserver.observe(viewport);
@@ -119,6 +224,7 @@ export function renderWorkspace(
   const observer = new MutationObserver(() => {
     if (!document.body.contains(root)) {
       resizeObserver.disconnect();
+      window.removeEventListener("keydown", onKeyDown);
       if (raf) cancelAnimationFrame(raf);
       observer.disconnect();
     }

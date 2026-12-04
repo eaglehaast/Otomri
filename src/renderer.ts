@@ -1,15 +1,18 @@
-// Renders the scene onto a canvas: background, grid, frame border, dimmed area.
-// Uses only Scene + Camera, independent of any animation technique.
+// Renders the scene onto a canvas: background, grid, images, frame border, dimmed area.
+// Uses only Scene + Camera; placed images are passed in as plain data.
 
 import { Scene } from "./scene";
 import { Camera } from "./camera";
+import type { PlacedImage } from "./images";
 
 export function renderScene(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
   camera: Camera,
   viewportW: number,
-  viewportH: number
+  viewportH: number,
+  images: PlacedImage[] = [],
+  selectedId: number | null = null
 ): void {
   ctx.clearRect(0, 0, viewportW, viewportH);
 
@@ -38,6 +41,27 @@ export function renderScene(
       ctx.lineTo(origin.x + sw, sy);
     }
     ctx.stroke();
+  }
+
+  // Placed images (scene coordinates, natural size)
+  const scale = camera.getScale();
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(origin.x, origin.y, sw, sh);
+  ctx.clip();
+  for (const img of images) {
+    const tl = camera.sceneToScreen(img.pos);
+    ctx.drawImage(img.source, tl.x, tl.y, img.width * scale, img.height * scale);
+  }
+  ctx.restore();
+
+  // Selection outline
+  const selected = images.find((i) => i.id === selectedId);
+  if (selected) {
+    const tl = camera.sceneToScreen(selected.pos);
+    ctx.strokeStyle = "#7fb3ff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(tl.x, tl.y, selected.width * scale, selected.height * scale);
   }
 
   // Frame rectangle in screen coordinates
