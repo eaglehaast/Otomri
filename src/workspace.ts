@@ -1,12 +1,16 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
-import { renderScene } from "./renderer";
+import { renderScene, hitTestHandle } from "./renderer";
 import {
   PlacedImage,
+  Corner,
   importImages,
   hitTestImage,
   placeNewImages,
+  duplicateImage,
+  resizeImagePreservingAspect,
 } from "./images";
+import { createLayersPanel } from "./layers";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
 
@@ -52,13 +56,23 @@ export function renderWorkspace(
       if (images.length > 0) {
         selectedId = images[images.length - 1].id;
       }
+      syncUi();
       requestDraw();
     } catch (err) {
       console.error(err);
     }
   });
 
-  header.append(backButton, title, addImageButton, fileInput);
+  const duplicateButton = document.createElement("button");
+  duplicateButton.className = "duplicate-button";
+  duplicateButton.type = "button";
+  duplicateButton.textContent = "Duplicate";
+  duplicateButton.disabled = true;
+
+  header.append(backButton, title, addImageButton, duplicateButton, fileInput);
+
+  const body = document.createElement("div");
+  body.className = "workspace-body";
 
   const viewport = document.createElement("main");
   viewport.className = "canvas";
@@ -67,7 +81,8 @@ export function renderWorkspace(
   canvas.className = "stage-canvas";
   viewport.append(canvas);
 
-  root.append(header, viewport);
+  body.append(viewport);
+  root.append(header, body);
 
   const scene = new Scene(3840, 3840, 1080, 1920);
   const camera = new Camera();
@@ -76,10 +91,45 @@ export function renderWorkspace(
   const placed: PlacedImage[] = [];
   let selectedId: number | null = null;
 
+  const selectedImage = (): PlacedImage | null =>
+    placed.find((i) => i.id === selectedId) ?? null;
+
+  const layersPanel = createLayersPanel({
+    onSelect: (id) => {
+      selectedId = id;
+      syncUi();
+      requestDraw();
+    },
+    onReorder: (from, to) => {
+      const [img] = placed.splice(from, 1);
+      if (img) placed.splice(to, 0, img);
+      syncUi();
+      requestDraw();
+    },
+  });
+  body.append(layersPanel.element);
+
+  // Single point of truth for selection-dependent UI (button + list highlight).
+  const syncUi = () => {
+    duplicateButton.disabled = selectedImage() === null;
+    layersPanel.refresh(placed, selectedId);
+  };
+
+  duplicateButton.addEventListener("click", () => {
+    const img = selectedImage();
+    if (!img) return;
+    const copy = duplicateImage(img);
+    placed.push(copy); // duplicates go above existing images
+    selectedId = copy.id;
+    syncUi();
+    requestDraw();
+  });
+
   let raf = 0;
-  type DragMode = "none" | "frame" | "image";
+  type DragMode = "none" | "frame" | "image" | "resize";
   let dragMode: DragMode = "none";
   let draggedImage: PlacedImage | null = null;
+  let resizeCorner: Corner | null = null;
   let lastPointer: { x: number; y: number } | null = null;
 
   const requestDraw = () => {
@@ -134,19 +184,22 @@ export function renderWorkspace(
     if (!ctx) return;
     const p = pointerScenePos(e);
     const screen = pointerScreenPos(e);
+    const sel = selectedImage();
 
-    // Frame border takes priority: dragging it moves the frame/camera.
-    if (distanceToFrameBorder(screen) <= FRAME_EDGE_HIT) {
+    // Priority: corner handles of the selection -> frame border -> image body.
+    const handle = sel ? hitTestHandle(camera, sel, screen) : null;
+    if (handle) {
+      dragMode = "resize";
+      draggedImage = sel;
+      resizeCorner = handle;
+    } else if (distanceToFrameBorder(screen) <= FRAME_EDGE_HIT) {
+      // Frame border takes priority over images: dragging it moves the frame.
       dragMode = "frame";
     } else {
       const hit = hitTestImage(placed, p);
       if (hit) {
         dragMode = "image";
         draggedImage = hit;
-        // Bring selected image to top so it stays fully visible.
-        const idx = placed.indexOf(hit);
-        placed.splice(idx, 1);
-        placed.push(hit);
         selectedId = hit.id;
       } else {
         dragMode = "none";
@@ -160,6 +213,7 @@ export function renderWorkspace(
     }
     canvas.classList.toggle("frame-dragging", dragMode === "frame");
     canvas.classList.toggle("image-dragging", dragMode === "image");
+    syncUi();
     requestDraw();
   });
 
@@ -171,20 +225,25 @@ export function renderWorkspace(
       const dy = (e.clientY - lastPointer.y) / scale;
       if (dragMode === "frame") {
         scene.moveFrameBy(dx, dy);
-      } else if (draggedImage) {
+      } else if (dragMode === "image" && draggedImage) {
         draggedImage.pos.x += dx;
         draggedImage.pos.y += dy;
+      } else if (dragMode === "resize" && draggedImage && resizeCorner) {
+        resizeImagePreservingAspect(draggedImage, resizeCorner, pointerScenePos(e));
       }
       lastPointer = { x: e.clientX, y: e.clientY };
       requestDraw();
     } else {
       const p = pointerScenePos(e);
       const screen = pointerScreenPos(e);
-      const nearBorder = distanceToFrameBorder(screen) <= FRAME_EDGE_HIT;
+      const sel = selectedImage();
+      const overHandle = sel ? hitTestHandle(camera, sel, screen) !== null : false;
+      const nearBorder = !overHandle && distanceToFrameBorder(screen) <= FRAME_EDGE_HIT;
+      canvas.classList.toggle("resize-hover", overHandle);
       canvas.classList.toggle("frame-hover", nearBorder);
       canvas.classList.toggle(
         "image-hover",
-        !nearBorder && hitTestImage(placed, p) !== null
+        !overHandle && !nearBorder && hitTestImage(placed, p) !== null
       );
     }
   });
@@ -192,6 +251,7 @@ export function renderWorkspace(
   const endDrag = (e: PointerEvent) => {
     dragMode = "none";
     draggedImage = null;
+    resizeCorner = null;
     lastPointer = null;
     canvas.classList.remove("frame-dragging", "image-dragging");
     if (canvas.hasPointerCapture(e.pointerId)) {
@@ -211,6 +271,7 @@ export function renderWorkspace(
     const idx = placed.findIndex((i) => i.id === selectedId);
     if (idx !== -1) placed.splice(idx, 1);
     selectedId = null;
+    syncUi();
     requestDraw();
   };
   window.addEventListener("keydown", onKeyDown);

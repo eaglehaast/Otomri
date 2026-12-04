@@ -4,6 +4,10 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import type { PlacedImage } from "./images";
+import { CORNERS, cornerPos } from "./images";
+
+const HANDLE_SIZE = 9; // screen px: square corner marker side
+export const HANDLE_HIT = 10; // screen px: grab radius around a corner marker
 
 export function renderScene(
   ctx: CanvasRenderingContext2D,
@@ -43,7 +47,7 @@ export function renderScene(
     ctx.stroke();
   }
 
-  // Placed images (scene coordinates, natural size)
+  // Placed images (scene coordinates, display size)
   const scale = camera.getScale();
   ctx.save();
   ctx.beginPath();
@@ -51,18 +55,15 @@ export function renderScene(
   ctx.clip();
   for (const img of images) {
     const tl = camera.sceneToScreen(img.pos);
-    ctx.drawImage(img.source, tl.x, tl.y, img.width * scale, img.height * scale);
+    ctx.drawImage(
+      img.source.element,
+      tl.x,
+      tl.y,
+      img.width * scale,
+      img.height * scale
+    );
   }
   ctx.restore();
-
-  // Selection outline
-  const selected = images.find((i) => i.id === selectedId);
-  if (selected) {
-    const tl = camera.sceneToScreen(selected.pos);
-    ctx.strokeStyle = "#7fb3ff";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(tl.x, tl.y, selected.width * scale, selected.height * scale);
-  }
 
   // Frame rectangle in screen coordinates
   const r = scene.frameRect();
@@ -88,4 +89,42 @@ export function renderScene(
   ctx.strokeStyle = "rgba(38, 43, 51, 1)";
   ctx.lineWidth = 1;
   ctx.strokeRect(origin.x + 0.5, origin.y + 0.5, sw - 1, sh - 1);
+
+  // Selection: bounding box with four corner markers (drawn above the dim layer)
+  const selected = images.find((i) => i.id === selectedId);
+  if (selected) {
+    const stl = camera.sceneToScreen(selected.pos);
+    ctx.strokeStyle = "#7fb3ff";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(stl.x, stl.y, selected.width * scale, selected.height * scale);
+
+    ctx.fillStyle = "#7fb3ff";
+    ctx.strokeStyle = "#0d0f12";
+    ctx.lineWidth = 1;
+    for (const corner of CORNERS) {
+      const c = camera.sceneToScreen(cornerPos(selected, corner));
+      ctx.fillRect(c.x - HANDLE_SIZE / 2, c.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);
+      ctx.strokeRect(
+        c.x - HANDLE_SIZE / 2,
+        c.y - HANDLE_SIZE / 2,
+        HANDLE_SIZE,
+        HANDLE_SIZE
+      );
+    }
+  }
+}
+
+// Corner marker under the given screen point, or null.
+export function hitTestHandle(
+  camera: Camera,
+  img: PlacedImage,
+  screen: { x: number; y: number }
+): ("nw" | "ne" | "sw" | "se") | null {
+  for (const corner of CORNERS) {
+    const c = camera.sceneToScreen(cornerPos(img, corner));
+    if (Math.abs(c.x - screen.x) <= HANDLE_HIT && Math.abs(c.y - screen.y) <= HANDLE_HIT) {
+      return corner;
+    }
+  }
+  return null;
 }

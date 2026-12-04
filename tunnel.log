@@ -47,3 +47,4 @@ nohup: ignoring input
 2026-12-04T06:47:18Z ERR  error="Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp [::1]:5173: connect: connection refused" connIndex=0 event=1 ingressRule=0 originService=http://localhost:5173
 2026-12-04T06:47:18Z ERR Request failed error="Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp [::1]:5173: connect: connection refused" connIndex=0 dest=https://grass-committed-document-candle.trycloudflare.com/ event=0 ip=198.41.200.73 type=http
 2026/12/04 06:53:21 Unsolicited response received on idle HTTP channel starting with "HTTP/1.1 400 Bad Request\r\n\r\n"; err=<nil>
+2026/12/04 07:08:51 Unsolicited response received on idle HTTP channel starting with "HTTP/1.1 400 Bad Request\r\n\r\n"; err=<nil>

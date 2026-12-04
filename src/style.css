@@ -162,3 +162,120 @@ body {
 .stage-canvas.image-dragging {
   cursor: grabbing;
 }
+
+/* Workspace body: canvas + layers panel */
+
+.workspace-body {
+  display: flex;
+  gap: 1.5rem;
+  flex: 1;
+  min-height: 0;
+}
+
+.canvas {
+  flex: 1;
+}
+
+.duplicate-button {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.duplicate-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.duplicate-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.layers-panel {
+  width: 220px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem;
+  overflow: hidden;
+}
+
+.layers-heading {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.layers-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.layer-row:hover {
+  background: rgba(214, 218, 225, 0.05);
+}
+
+.layer-row.selected {
+  border-color: #7fb3ff;
+  background: rgba(127, 179, 255, 0.1);
+}
+
+.layer-row.dragging {
+  opacity: 0.5;
+}
+
+.layer-row.drop-above {
+  box-shadow: inset 0 2px 0 #7fb3ff;
+}
+
+.layer-row.drop-below {
+  box-shadow: inset 0 -2px 0 #7fb3ff;
+}
+
+.layer-thumb {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.layer-name {
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-canvas.resize-hover {
+  cursor: nwse-resize;
+}

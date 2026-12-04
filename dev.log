@@ -12,3 +12,12 @@ nohup: ignoring input
 6:58:29 AM [vite] page reload src/workspace.ts
 6:58:36 AM [vite] hmr update /src/style.css
 6:58:36 AM [vite] hmr update /src/style.css
+7:31:37 AM [vite] page reload src/images.ts
+7:31:40 AM [vite] page reload src/images.ts
+7:31:42 AM [vite] page reload src/images.ts
+7:31:48 AM [vite] page reload src/images.ts
+7:31:51 AM [vite] page reload src/renderer.ts
+7:32:01 AM [vite] page reload src/renderer.ts
+7:32:04 AM [vite] page reload src/renderer.ts
+7:32:35 AM [vite] page reload src/workspace.ts
+7:32:41 AM [vite] hmr update /src/style.css
