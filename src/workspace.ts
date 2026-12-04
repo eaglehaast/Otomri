@@ -1,7 +1,6 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import { renderScene, hitTestHandle } from "./renderer";
-import { displayRect } from "./render";
 import {
   PlacedImage,
   Corner,
@@ -197,6 +196,18 @@ export function renderWorkspace(
   const selectedImage = (): PlacedImage | null =>
     placed.find((i) => i.id === selectedId) ?? null;
 
+  // Selected position keyframe of the currently selected object (Animation mode).
+  let selectedKeyId: number | null = null;
+  const selectedKey = (): Keyframe | null => {
+    if (selectedKeyId === null) return null;
+    return selectedImage()?.track.keyframes.find((k) => k.id === selectedKeyId) ?? null;
+  };
+  const selectKeyframe = (keyId: number | null) => {
+    selectedKeyId = keyId;
+    syncUi();
+    requestDraw();
+  };
+
   const layersPanel = createLayersPanel({
     onSelect: (id) => {
       selectedId = id;
@@ -255,6 +266,34 @@ export function renderWorkspace(
       syncUi();
       requestDraw();
     },
+    // Position keyframes of the selected object.
+    onAddKeyframe: () => {
+      const img = selectedImage();
+      if (!img) return;
+      const key = addKeyframe(img.track, img, timeline.currentTime);
+      selectedKeyId = null; // a new key is stored at the base position
+      selectKeyframe(key.id);
+    },
+    onSelectKeyframe: (keyId) => {
+      selectKeyframe(keyId);
+    },
+    onSetKeyCoordinate: (keyId, axis, value) => {
+      const img = selectedImage();
+      const key = img?.track.keyframes.find((k) => k.id === keyId);
+      if (!key) return;
+      if (axis === "x") key.x = value;
+      else key.y = value;
+      syncUi();
+      requestDraw();
+    },
+    onRemoveKeyframe: (keyId) => {
+      const img = selectedImage();
+      if (!img) return;
+      removeKeyframe(img.track, keyId);
+      if (selectedKeyId === keyId) selectKeyframe(null);
+      else syncUi();
+      requestDraw();
+    },
   });
 
   sidePanels.append(layersPanel.element, framesPanel.element);
@@ -262,16 +301,20 @@ export function renderWorkspace(
 
   // Single point of truth for selection/mode-dependent UI (buttons + list highlight).
   const syncUi = () => {
+    const animating = mode === "animation";
     const editable = mode === "scene";
     duplicateButton.disabled = !editable || selectedImage() === null;
     addImageButton.disabled = !editable;
     sceneModeButton.classList.toggle("active", mode === "scene");
     cameraModeButton.classList.toggle("active", mode === "camera");
     animationModeButton.classList.toggle("active", mode === "animation");
-    timelineUI.element.style.display = mode === "animation" ? "" : "none";
-    framesPanel.element.style.display = mode === "animation" ? "" : "none";
+    timelineUI.element.style.display = animating ? "" : "none";
+    framesPanel.element.style.display = animating ? "" : "none";
     layersPanel.refresh(placed, editable ? selectedId : null);
-    framesPanel.refresh(placed, mode === "animation" ? selectedId : null);
+    framesPanel.refresh(placed, animating ? selectedId : null);
+    framesPanel.setSelectedKey(selectedKeyId);
+    if (!animating) keyOverlay.style.display = "none";
+    else requestDraw(); // overlay (ghost + diamond) is rebuilt inside draw()
   };
 
   // Timeline strip lives below the canvas, visible in Animation mode only.
@@ -289,7 +332,7 @@ export function renderWorkspace(
   });
 
   let raf = 0;
-  type DragMode = "none" | "frame" | "image" | "resize";
+  type DragMode = "none" | "frame" | "image" | "resize" | "key";
   let dragMode: DragMode = "none";
   let draggedImage: PlacedImage | null = null;
   let resizeCorner: Corner | null = null;
@@ -329,6 +372,9 @@ export function renderWorkspace(
     canvas.style.height = `${h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     camera.fit(scene, w, h);
+
+    const animating = mode === "animation"; // keyframes apply only while animating
+    const selId = animating || mode === "scene" ? selectedId : null;
     renderScene(
       ctx,
       scene,
@@ -336,10 +382,39 @@ export function renderWorkspace(
       w,
       h,
       placed,
-      mode === "scene" ? selectedId : null,
+      selId,
       mode !== "scene", // frame + dimming are hidden in Scene mode
-      timeline.currentTime // shared clock drives per-object frame selection
+      timeline.currentTime, // shared clock drives per-object frame selection
+      animating // positional keyframes apply only while animating
     );
+
+    // Selected keyframe: ghost outline at its stored coordinates + draggable diamond.
+    const img = animating ? selectedImage() : null;
+    const key = animating ? selectedKey() : null;
+    const scale = camera.getScale();
+    for (const el of Array.from(keyOverlay.children)) {
+      if (el !== keyHandle) el.remove();
+    }
+    if (img && key) {
+      const ktl = camera.sceneToScreen({ x: key.x, y: key.y });
+      const ghost = document.createElement("div");
+      ghost.className = "key-ghost";
+      ghost.style.left = `${ktl.x}px`;
+      ghost.style.top = `${ktl.y}px`;
+      ghost.style.width = `${img.width * scale}px`;
+      ghost.style.height = `${img.height * scale}px`;
+      keyOverlay.append(ghost);
+      keyOverlay.style.display = "";
+      keyHandle.style.display = "";
+      keyHandle.style.left = `${ktl.x}px`;
+      keyHandle.style.top = `${ktl.y}px`;
+    } else {
+      keyOverlay.style.display = "none";
+      keyHandle.style.display = "none";
+    }
+
+    bindTimelineTrack();
+    renderKeyMarkers();
   };
 
   const pointerScenePos = (e: PointerEvent) => {
@@ -370,9 +445,8 @@ export function renderWorkspace(
     const p = pointerScenePos(e);
     const screen = pointerScreenPos(e);
 
-    if (mode !== "scene") {
-      // Camera and Animation modes: only the frame moves; images are not
-      // selectable/movable/resizable.
+    if (mode === "camera") {
+      // Camera mode: only the frame moves; images are not selectable.
       if (distanceToFrameBorder(screen) <= FRAME_EDGE_HIT) {
         dragMode = "frame";
         lastPointer = { x: e.clientX, y: e.clientY };
@@ -386,7 +460,7 @@ export function renderWorkspace(
     const sel = selectedImage();
 
     // Priority: corner handles of the selection -> image body.
-    const handle = sel ? hitTestHandle(camera, sel, screen) : null;
+    const handle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, mode === "animation") : null;
     if (handle) {
       dragMode = "resize";
       draggedImage = sel;
@@ -462,6 +536,116 @@ export function renderWorkspace(
 
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
+
+  // --- Keyframe editing in Animation mode ---------------------------------
+  // Drag the diamond to move the selected keyframe's coordinates. The object's
+  // base position (Scene-mode data) is never modified by this.
+  keyHandle.addEventListener("pointerdown", (e) => {
+    if (mode !== "animation" || !selectedKey()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragMode = "key";
+    lastPointer = { x: e.clientX, y: e.clientY };
+    keyHandle.setPointerCapture(e.pointerId);
+  });
+  keyHandle.addEventListener("pointermove", (e) => {
+    if (dragMode !== "key" || !lastPointer) return;
+    const key = selectedKey();
+    if (!key) return;
+    const scale = camera.getScale();
+    key.x += (e.clientX - lastPointer.x) / scale;
+    key.y += (e.clientY - lastPointer.y) / scale;
+    lastPointer = { x: e.clientX, y: e.clientY };
+    framesPanel.refresh(placed, selectedId); // sync X/Y inputs with the drag
+    requestDraw();
+  });
+  const endKeyDrag = (e: PointerEvent) => {
+    if (dragMode !== "key") return;
+    dragMode = "none";
+    lastPointer = null;
+    if (keyHandle.hasPointerCapture(e.pointerId)) {
+      keyHandle.releasePointerCapture(e.pointerId);
+    }
+  };
+  keyHandle.addEventListener("pointerup", endKeyDrag);
+  keyHandle.addEventListener("pointercancel", endKeyDrag);
+
+  // Timeline markers of the selected object: click seeks, horizontal drag
+  // moves the keyframe in time (coordinates stay unchanged).
+  let timelineTrackEl: HTMLElement | null = null;
+  let draggedTimelineKey: Keyframe | null = null;
+
+  const timelineTimeFromX = (clientX: number): number => {
+    if (!timelineTrackEl) return timeline.currentTime;
+    const rect = timelineTrackEl.getBoundingClientRect();
+    const frac = Math.min(Math.max(0, (clientX - rect.left) / rect.width), 1);
+    return frac * timeline.duration;
+  };
+
+  const onTimelinePointerDown = (e: PointerEvent) => {
+    if (mode !== "animation") return;
+    const img = selectedImage();
+    if (!img) return;
+    const marker = (e.target as HTMLElement | null)?.closest?.("[data-key-id]") as HTMLElement | null;
+    timeline.seek(timelineTimeFromX(e.clientX));
+    if (marker) {
+      const key = img.track.keyframes.find((k) => k.id === Number(marker.dataset.keyId));
+      if (key) {
+        draggedTimelineKey = key;
+        selectKeyframe(key.id);
+        timelineTrackEl?.setPointerCapture(e.pointerId);
+      }
+    }
+  };
+  const onTimelinePointerMove = (e: PointerEvent) => {
+    if (!draggedTimelineKey || !timelineTrackEl) return;
+    if (!timelineTrackEl.hasPointerCapture(e.pointerId)) return;
+    moveKeyframeToTime(selectedImage()!.track, draggedTimelineKey, timelineTimeFromX(e.clientX), timeline.duration);
+    framesPanel.refresh(placed, selectedId); // sync the time label while dragging
+    requestDraw();
+  };
+  const onTimelinePointerUp = (e: PointerEvent) => {
+    draggedTimelineKey = null;
+    if (timelineTrackEl?.hasPointerCapture(e.pointerId)) {
+      timelineTrackEl.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const bindTimelineTrack = () => {
+    const el = timelineUI.element.querySelector(".timeline-track") as HTMLElement | null;
+    if (el === timelineTrackEl || !el) return;
+    if (timelineTrackEl) {
+      timelineTrackEl.removeEventListener("pointerdown", onTimelinePointerDown);
+      timelineTrackEl.removeEventListener("pointermove", onTimelinePointerMove);
+      timelineTrackEl.removeEventListener("pointerup", onTimelinePointerUp);
+      timelineTrackEl.removeEventListener("pointercancel", onTimelinePointerUp);
+    }
+    timelineTrackEl = el;
+    timelineTrackEl.addEventListener("pointerdown", onTimelinePointerDown);
+    timelineTrackEl.addEventListener("pointermove", onTimelinePointerMove);
+    timelineTrackEl.addEventListener("pointerup", onTimelinePointerUp);
+    timelineTrackEl.addEventListener("pointercancel", onTimelinePointerUp);
+  };
+  bindTimelineTrack();
+
+  // Render keyframe markers of the selected object inside the timeline track.
+  const renderKeyMarkers = () => {
+    if (!timelineTrackEl) return;
+    for (const old of Array.from(timelineTrackEl.querySelectorAll(".key-marker"))) {
+      old.remove();
+    }
+    const img = mode === "animation" ? selectedImage() : null;
+    if (!img) return;
+    for (const key of img.track.keyframes) {
+      const marker = document.createElement("div");
+      marker.className = "key-marker";
+      if (key.id === selectedKeyId) marker.classList.add("selected");
+      marker.dataset.keyId = String(key.id);
+      marker.style.left = `${(key.time / timeline.duration) * 100}%`;
+      marker.title = `Keyframe at ${parseFloat(key.time.toFixed(2))}s`;
+      timelineTrackEl.append(marker);
+    }
+  };
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Delete" || selectedId === null) return;

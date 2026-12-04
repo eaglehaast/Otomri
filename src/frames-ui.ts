@@ -134,8 +134,7 @@ export function createFramesPanel(options: {
 
     li.addEventListener("click", (e) => {
       if ((e.target as HTMLElement).tagName !== "INPUT") {
-        selectedKeyId = key.id;
-        options.onSelectKeyframe(key.id);
+        options.onSelectKeyframe(key.id); // workspace owns the selection state
       }
     });
 
@@ -320,5 +319,13 @@ export function createFramesPanel(options: {
     keysHint.style.display = img.track.keyframes.length === 0 ? "" : "none";
   };
 
-  return { element: root, refresh };
+  const setSelectedKey = (keyId: number | null) => {
+    selectedKeyId = keyId;
+    for (const li of Array.from(keysList.children)) {
+      const el = li as HTMLElement;
+      el.classList.toggle("selected", Number(el.dataset.keyId) === keyId);
+    }
+  };
+
+  return { element: root, refresh, setSelectedKey };
 }

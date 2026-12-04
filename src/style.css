@@ -566,3 +566,37 @@ body {
 .key-marker.dragging {
   cursor: grabbing;
 }
+
+/* Keyframe overlay in Animation mode (canvas coordinates) */
+.key-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.key-ghost {
+  position: absolute;
+  border: 1px dashed rgba(242, 193, 78, 0.85);
+  background: rgba(242, 193, 78, 0.06);
+  pointer-events: none;
+}
+
+.key-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  background: #f2c14e;
+  border: 1px solid #0d0f12;
+  transform: rotate(45deg);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.key-handle:active {
+  cursor: grabbing;
+}
+
+.keys-list .key-row.selected {
+  outline: 1px solid #7fb3ff;
+}
