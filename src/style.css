@@ -272,6 +272,77 @@ body {
   background: rgba(214, 218, 225, 0.05);
 }
 
+button.layer-name {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.layer-frame-button,
+.frame-switcher button,
+.frame-thumbnail-button,
+.group-name input {
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.layer-frame-button,
+.frame-switcher button,
+.frame-thumbnail-button {
+  cursor: pointer;
+}
+
+.layer-frame-button {
+  margin-inline-start: auto;
+  flex: none;
+  font-size: 0.8rem;
+}
+
+.frame-thumbnail-button {
+  display: inline-flex;
+  padding: 2px;
+}
+
+.frame-thumbnail-button[aria-pressed="true"],
+.layer-frame-button[aria-expanded="true"] {
+  border-color: #7fb3ff;
+}
+
+.group-name:not([hidden]) {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.group-name input {
+  width: 100%;
+}
+
+.scene-frames .frame-tracks {
+  display: none;
+}
+
+.frame-switcher:not([hidden]) {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.2rem;
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  white-space: nowrap;
+}
+
 .layer-row.selected {
   border-color: #7fb3ff;
   background: rgba(127, 179, 255, 0.1);

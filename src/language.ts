@@ -1,4 +1,9 @@
 const russian = new Map<string, string>([
+  ["Frames ({0})", "Кадры ({0})"],
+  ["Group name", "Название группы"],
+  ["Previous frame", "Предыдущий кадр"],
+  ["Next frame", "Следующий кадр"],
+  ["Show frame: {0}", "Показать кадр: {0}"],
   ["Animation techniques","Способы анимации"],
   ["Cutout Animation","Перекладная анимация"],
   ["← Main Menu","← Главное меню"],

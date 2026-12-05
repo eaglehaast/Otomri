@@ -21,7 +21,7 @@ export type TrackKind =
 export interface FramesPanel {
   element: HTMLElement;
   // Rebuild the list from the selected object's sequence (null hides details).
-  refresh: (images: PlacedImage[], selectedId: number | null) => void;
+  refresh: (images: PlacedImage[], selectedId: number | null, previewFrameId?: number) => void;
   // Scene-level camera tracks data, passed for the Camera Keyframes section.
   setCameraData: (data: CameraPanelData | null) => void;
   // Highlight a keyframe row in sync with canvas/timeline selection.
@@ -40,6 +40,7 @@ export interface CameraPanelData {
 }
 
 export function createFramesPanel(options: {
+  onPreviewFrame: (frameId: number) => void;
   onAddFrame: () => void;
   onSetDuration: (frameIndex: number, ms: number) => void;
   onSetOffset: (frameIndex: number, axis: "x" | "y", value: number) => void;
@@ -232,8 +233,9 @@ export function createFramesPanel(options: {
   opacityKeysList.className = "layers-list keys-list";
   const opacityLoop = makeTrackLoopRow("opacity", "Loop track");
 
-  root.append(
-    heading, hint, loopRow, addButton, list, info,
+  const tracks = document.createElement("div");
+  tracks.className = "frame-tracks";
+  tracks.append(
     keysHeading, addKeyButton, positionLoop.row, keysHint, keysList,
     camHeading, camHint, addCamPosKeyButton, cameraPositionLoop.row, camPosKeysList,
     addCamZoomKeyButton, cameraZoomLoop.row, camZoomKeysList,
@@ -241,6 +243,7 @@ export function createFramesPanel(options: {
     scaleHeading, addScaleKeyButton, scaleLoop.row, scaleHint, scaleKeysList,
     opacityHeading, addOpacityKeyButton, opacityLoop.row, opacityHint, opacityKeysList
   );
+  root.append(heading, hint, loopRow, addButton, list, info, tracks);
 
   let selectedKeyId: number | null = null;
   let selectedCameraKeyId: number | null = null;
@@ -534,7 +537,7 @@ export function createFramesPanel(options: {
     }
   };
 
-  const buildRow = (seq: FrameSequence, index: number): HTMLLIElement => {
+  const buildRow = (seq: FrameSequence, index: number, previewFrameId?: number): HTMLLIElement => {
     const frame = seq.frames[index];
     const li = document.createElement("li");
     li.className = "layer-row frame-row";
@@ -623,7 +626,20 @@ export function createFramesPanel(options: {
     removeButton.disabled = seq.frames.length <= 1;
     removeButton.addEventListener("click", () => options.onRemove(index));
 
-    li.append(thumb, num, durWrap, offWrap, removeButton);
+    if (previewFrameId !== undefined) {
+      const showFrame = document.createElement("button");
+      showFrame.type = "button";
+      showFrame.className = "frame-thumbnail-button";
+      localize(showFrame, "aria-label", "Show frame: {0}", frame.source.name);
+      showFrame.title = frame.source.name;
+      showFrame.setAttribute("aria-pressed", String(previewFrameId === frame.id));
+      showFrame.append(thumb);
+      showFrame.addEventListener("click", () => options.onPreviewFrame(frame.id));
+      li.append(showFrame);
+    } else {
+      li.append(thumb);
+    }
+    li.append(num, durWrap, offWrap, removeButton);
 
     li.addEventListener("dragstart", (e) => {
       dragFromIndex = index;
@@ -665,7 +681,7 @@ export function createFramesPanel(options: {
     return li;
   };
 
-  const refresh = (images: PlacedImage[], selectedId: number | null) => {
+  const refresh: FramesPanel["refresh"] = (images, selectedId, previewFrameId) => {
     const img = images.find((i) => i.id === selectedId) ?? null;
     const editable = img !== null;
     hint.style.display = editable ? "none" : "";
@@ -707,7 +723,7 @@ export function createFramesPanel(options: {
     list.innerHTML = "";
     // Top of the list = first frame of the sequence.
     for (let i = 0; i < img.anim.frames.length; i++) {
-      list.append(buildRow(img.anim, i));
+      list.append(buildRow(img.anim, i, previewFrameId));
     }
     localize(info, "textContent", "{0} frame(s) · {1} ms cycle", img.anim.frames.length, sequenceDurationMs(
       img.anim
