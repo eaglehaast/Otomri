@@ -5,7 +5,7 @@ import { Scene } from "./scene";
 import { Camera } from "./camera";
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
-import { CORNER_LIST, renderOrigin, displayRect, displayPivot, displayCornerPos, displayRotation, displayScale } from "./render";
+import { CORNER_LIST, renderOrigin, displayRect, displayPivot, displayCornerPos, displayRotation, displayScale, displayOpacity } from "./render";
 
 const HANDLE_SIZE = 9; // screen px: square corner marker side
 export const HANDLE_HIT = 10; // screen px: grab radius around a corner marker
@@ -70,17 +70,21 @@ export function renderScene(
     const pw = img.width * s * scale;
     const ph = img.height * s * scale;
     const rot = displayRotation(img, time, animate);
+    // Opacity applies in every mode: base parameter in Scene/Camera, keyframe
+    // track (interpolated) in Animation. Never touches the stored base value.
+    const alpha = displayOpacity(img, time, animate);
+    ctx.save();
+    if (alpha < 1) ctx.globalAlpha = alpha;
     if (rot || s !== 1) {
       // Transform around the display pivot; geometry mirrors hitTestImage/displayCornerPos.
       const pv = camera.sceneToScreen(displayPivot(img, time, animate));
-      ctx.save();
       ctx.translate(pv.x, pv.y);
       if (rot) ctx.rotate((rot * Math.PI) / 180);
       ctx.drawImage(frame.source.element, -pw / 2, -ph / 2, pw, ph);
-      ctx.restore();
     } else {
       ctx.drawImage(frame.source.element, tl.x, tl.y, pw, ph);
     }
+    ctx.restore();
   }
   ctx.restore();
 

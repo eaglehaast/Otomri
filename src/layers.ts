@@ -15,6 +15,7 @@ export function createLayersPanel(options: {
   onSelect: (id: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onSetRotation: (degrees: number) => void;
+  onSetOpacity: (percent: number) => void;
 }): LayersPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel";
@@ -56,7 +57,46 @@ export function createLayersPanel(options: {
   });
   resetRot.addEventListener("click", () => options.onSetRotation(0));
 
-  props.append(rotLabel, rotInput, resetRot);
+  // Opacity property editor for the selected object (Scene mode only).
+  // Base parameter: 0..100 percent, default 100. Independent of keyframes —
+  // in Animation mode the opacity track overrides it while animating.
+  const opLabel = document.createElement("label");
+  opLabel.className = "prop-label";
+  opLabel.textContent = "Opacity";
+
+  const opInput = document.createElement("input");
+  opInput.type = "number";
+  opInput.className = "rotation-input opacity-input";
+  opInput.min = "0";
+  opInput.max = "100";
+  opInput.step = "1";
+  opInput.title = "Opacity in percent (0..100)";
+  opInput.disabled = true;
+
+  const resetOp = document.createElement("button");
+  resetOp.type = "button";
+  resetOp.className = "rotation-reset";
+  resetOp.textContent = "100%";
+  resetOp.title = "Reset opacity to 100%";
+  resetOp.disabled = true;
+
+  const clampPercent = (v: number): number => Math.min(Math.max(v, 0), 100);
+
+  opInput.addEventListener("change", () => {
+    const v = parseFloat(opInput.value);
+    if (!Number.isFinite(v)) {
+      opInput.value = "100";
+      options.onSetOpacity(100);
+      return;
+    }
+    options.onSetOpacity(clampPercent(v));
+  });
+  opInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") opInput.blur();
+  });
+  resetOp.addEventListener("click", () => options.onSetOpacity(100));
+
+  props.append(rotLabel, rotInput, resetRot, opLabel, opInput, resetOp);
   root.append(heading, list, props);
 
   let dragFromIndex: number | null = null;
@@ -154,6 +194,12 @@ export function createLayersPanel(options: {
     resetRot.disabled = !sel;
     if (document.activeElement !== rotInput) {
       rotInput.value = sel ? String(Math.round(sel.rotation)) : "0";
+    }
+    // Opacity editor: same rule as rotation (Scene-mode base parameter).
+    opInput.disabled = !sel;
+    resetOp.disabled = !sel;
+    if (document.activeElement !== opInput) {
+      opInput.value = sel ? String(Math.round(sel.opacity)) : "100";
     }
   };
 

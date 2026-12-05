@@ -44,6 +44,18 @@ export interface ScaleTrack {
   keys: ScaleKey[]; // kept sorted by time
 }
 
+// Opacity keyframe: percent of full visibility (100 = opaque, 0 = invisible).
+// An entirely independent track — shares only the interpolation machinery.
+export interface OpacityKey {
+  id: number;
+  time: number; // seconds on the shared timeline
+  value: number; // percent
+}
+
+export interface OpacityTrack {
+  keys: OpacityKey[]; // kept sorted by time
+}
+
 let keyframeSeq = 1;
 export function nextKeyframeId(): number {
   return keyframeSeq++;
@@ -58,6 +70,10 @@ export function createRotationTrack(): RotationTrack {
 }
 
 export function createScaleTrack(): ScaleTrack {
+  return { keys: [] };
+}
+
+export function createOpacityTrack(): OpacityTrack {
   return { keys: [] };
 }
 
@@ -234,6 +250,52 @@ export function moveScaleKeyToTime(
 }
 
 export function removeScaleKeyframe(track: ScaleTrack, keyId: number): void {
+  const idx = track.keys.findIndex((k) => k.id === keyId);
+  if (idx !== -1) track.keys.splice(idx, 1);
+}
+
+// --- Opacity track (same mechanism, independent data) ----------------------
+
+// Effective opacity (percent, 0..100) at scene time t.
+// No keys -> the object's static opacity parameter. Hold outside the key
+// range, linear interpolation between keys. Playback never modifies the base
+// img.opacity value — it is only the fallback when no keys exist.
+export function opacityAtTime(img: PlacedImage, t: number): number {
+  const keys = img.opacityTrack?.keys;
+  if (!keys || keys.length === 0) return img.opacity;
+  return interpolate(keys, t, (k) => k.value);
+}
+
+// Insert or update an opacity key at the given time with the object's
+// currently displayed opacity, so adding a key between existing ones never
+// changes the visual state.
+export function addOpacityKeyframe(
+  track: OpacityTrack,
+  img: PlacedImage,
+  time: number
+): OpacityKey {
+  const value = opacityAtTime(img, time);
+  return upsertKey(
+    track.keys,
+    time,
+    () => ({ id: nextKeyframeId(), time, value }),
+    (existing) => {
+      existing.value = value;
+    }
+  );
+}
+
+export function moveOpacityKeyToTime(
+  track: OpacityTrack,
+  key: OpacityKey,
+  time: number,
+  duration: number
+): void {
+  key.time = Math.min(Math.max(0, time), duration);
+  track.keys.sort((a, b) => a.time - b.time);
+}
+
+export function removeOpacityKeyframe(track: OpacityTrack, keyId: number): void {
   const idx = track.keys.findIndex((k) => k.id === keyId);
   if (idx !== -1) track.keys.splice(idx, 1);
 }

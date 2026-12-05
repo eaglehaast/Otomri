@@ -15,7 +15,7 @@ import { createFramesPanel } from "./frames-ui";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { makeFrame, moveFrame, removeFrame } from "./frames";
-import type { Keyframe, RotationKey, ScaleKey } from "./keyframes";
+import type { Keyframe, RotationKey, ScaleKey, OpacityKey } from "./keyframes";
 import {
   addKeyframe,
   moveKeyframeToTime,
@@ -26,6 +26,9 @@ import {
   addScaleKeyframe,
   moveScaleKeyToTime,
   removeScaleKeyframe,
+  addOpacityKeyframe,
+  moveOpacityKeyToTime,
+  removeOpacityKeyframe,
 } from "./keyframes";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
@@ -235,6 +238,16 @@ export function renderWorkspace(
       syncUi();
       requestDraw();
     },
+    // Opacity is a static Scene-mode base parameter (0..100%), default 100.
+    // Like rotation, it never touches keyframes; in Animation mode the opacity
+    // track overrides it while animating (see displayOpacity).
+    onSetOpacity: (percent) => {
+      const img = mode === "scene" ? selectedImage() : null;
+      if (!img) return;
+      img.opacity = Math.min(Math.max(percent, 0), 100);
+      syncUi();
+      requestDraw();
+    },
   });
 
   // Frames panel: sequence editor for the object selected in Layers.
@@ -358,6 +371,32 @@ export function renderWorkspace(
       const img = selectedImage();
       if (!img) return;
       removeScaleKeyframe(img.scaleTrack, keyId);
+      syncUi();
+      requestDraw();
+    },
+    // Opacity keyframes of the selected object: a fourth independent track over
+    // the same interpolation mechanism. Values are percents (0..100); editing a
+    // key never touches the base img.opacity parameter (Scene-mode data), and
+    // opacity composes with position/rotation/scale/frame animation.
+    onAddOpacityKeyframe: () => {
+      const img = selectedImage();
+      if (!img) return;
+      addOpacityKeyframe(img.opacityTrack, img, timeline.currentTime);
+      syncUi();
+      requestDraw();
+    },
+    onSetOpacityKeyValue: (keyId, percent) => {
+      const img = selectedImage();
+      const key = img?.opacityTrack.keys.find((k) => k.id === keyId);
+      if (!key) return;
+      key.value = Math.min(Math.max(percent, 0), 100);
+      syncUi();
+      requestDraw();
+    },
+    onRemoveOpacityKeyframe: (keyId) => {
+      const img = selectedImage();
+      if (!img) return;
+      removeOpacityKeyframe(img.opacityTrack, keyId);
       syncUi();
       requestDraw();
     },
@@ -683,8 +722,8 @@ export function renderWorkspace(
   // rotation and scale tracks are independent but share this interaction
   // mechanism.
   let timelineTrackEl: HTMLElement | null = null;
-  let draggedTimelineKey: Keyframe | RotationKey | ScaleKey | null = null;
-  let draggingTrack: "position" | "rotation" | "scale" = "position";
+  let draggedTimelineKey: Keyframe | RotationKey | ScaleKey | OpacityKey | null = null;
+  let draggingTrack: "position" | "rotation" | "scale" | "opacity" = "position";
 
   const timelineTimeFromX = (clientX: number): number => {
     if (!timelineTrackEl) return timeline.currentTime;

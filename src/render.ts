@@ -5,7 +5,7 @@
 
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
-import { positionAtTime, rotationAtTime, scaleAtTime } from "./keyframes";
+import { positionAtTime, rotationAtTime, scaleAtTime, opacityAtTime } from "./keyframes";
 import type { Corner } from "./images";
 import type { Vec2 } from "./scene";
 import type { Keyframe } from "./keyframes";
@@ -33,6 +33,15 @@ export function displayRotation(img: PlacedImage, t: number, animate: boolean): 
 // Same rule as displayRotation: keyframes apply only while animating.
 export function displayScale(img: PlacedImage, t: number, animate: boolean): number {
   return animate ? scaleAtTime(img, t) / 100 : 1;
+}
+
+// Displayed opacity (0..1 alpha) at scene time t.
+// Same rule as the other display* helpers: in Scene mode the static base
+// parameter is used; in Animation mode the opacity keyframe track overrides it
+// when present. Single source of truth for rendering.
+export function displayOpacity(img: PlacedImage, t: number, animate: boolean): number {
+  const percent = animate ? opacityAtTime(img, t) : img.opacity;
+  return Math.min(Math.max(percent, 0), 100) / 100;
 }
 
 // Displayed rectangle in scene coordinates at time t.
