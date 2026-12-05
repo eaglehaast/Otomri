@@ -16,6 +16,7 @@ export interface ImageSource {
 
 export interface PlacedImage {
   id: number;
+  name?: string;
   source: ImageSource; // shared between duplicates; never modified
   pos: Vec2; // top-left corner in scene coordinates
   width: number; // display size in scene units (scale changes this only)
@@ -112,6 +113,7 @@ export async function importImages(files: File[]): Promise<PlacedImage[]> {
 export function duplicateImage(img: PlacedImage): PlacedImage {
   return {
     id: nextId++,
+    name: img.name,
     source: img.source,
     pos: { x: img.pos.x + 120, y: img.pos.y + 120 },
     width: img.width,

@@ -9,11 +9,12 @@ import type { PlacedImage } from "./images";
 export interface LayersPanel {
   element: HTMLElement;
   // Rebuild the row list from the current image order.
-  refresh: (images: PlacedImage[], selectedId: number | null) => void;
+  refresh: (images: PlacedImage[], selectedId: number | null, expandedId: number | null, editable: boolean) => void;
 }
 
 export function createLayersPanel(options: {
   onSelect: (id: number) => void;
+  onToggleFrames: (id: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onSetRotation: (degrees: number) => void;
   onSetOpacity: (percent: number) => void;
@@ -108,7 +109,7 @@ export function createLayersPanel(options: {
     }
   };
 
-  const buildRow = (img: PlacedImage, index: number): HTMLLIElement => {
+  const buildRow = (img: PlacedImage, index: number, expanded: boolean, editable: boolean): HTMLLIElement => {
     const li = document.createElement("li");
     li.className = "layer-row";
     li.draggable = true;
@@ -127,14 +128,27 @@ export function createLayersPanel(options: {
       tctx.drawImage(img.source.element, (40 - w) / 2, (40 - h) / 2, w, h);
     }
 
-    const name = document.createElement("span");
+    const name = document.createElement("button");
+    name.type = "button";
     name.className = "layer-name";
-    name.textContent = img.source.name;
-    name.title = img.source.name;
+    name.textContent = img.name || img.source.name;
+    name.title = name.textContent;
 
     li.append(thumb, name);
 
     li.addEventListener("click", () => options.onSelect(img.id));
+    if (editable) {
+      const frames = document.createElement("button");
+      frames.type = "button";
+      frames.className = "layer-frame-button";
+      localize(frames, "textContent", "Frames ({0})", img.anim.frames.length);
+      frames.setAttribute("aria-expanded", String(expanded));
+      frames.addEventListener("click", (event) => {
+        event.stopPropagation();
+        options.onToggleFrames(img.id);
+      });
+      li.append(frames);
+    }
 
     li.addEventListener("dragstart", (e) => {
       dragFromIndex = index;
@@ -180,17 +194,17 @@ export function createLayersPanel(options: {
     return li;
   };
 
-  const refresh = (images: PlacedImage[], selectedId: number | null) => {
+  const refresh: LayersPanel["refresh"] = (images, selectedId, expandedId, editable) => {
     list.innerHTML = "";
     // Top of the list corresponds to the frontmost image (last in array).
     for (let i = images.length - 1; i >= 0; i--) {
-      const li = buildRow(images[i], images.length - 1 - i);
+      const li = buildRow(images[i], images.length - 1 - i, images[i].id === expandedId, editable);
       if (images[i].id === selectedId) li.classList.add("selected");
       list.append(li);
     }
     // Rotation editor reflects the selection (disabled when nothing is picked).
     // Never write back while the user is typing into the field.
-    const sel = images.find((img) => img.id === selectedId) ?? null;
+    const sel = editable ? images.find((img) => img.id === selectedId) ?? null : null;
     rotInput.disabled = !sel;
     resetRot.disabled = !sel;
     if (document.activeElement !== rotInput) {

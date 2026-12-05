@@ -2,7 +2,7 @@ import { localize, translate, createLanguageSwitcher } from "./language";
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import { renderScene, hitTestHandle, hitTestPivot } from "./renderer";
-import { hitTestImage, setPivotKeepingDisplay, displayScale, translateDisplayed } from "./render";
+import { CORNER_LIST, displayCornerPos, hitTestImage, setPivotKeepingDisplay, displayScale, translateDisplayed } from "./render";
 import {
   PlacedImage,
   Corner,
@@ -86,23 +86,27 @@ export function renderWorkspace(
     }
   };
 
-  let frameFileMode = false; // when true, the picker adds frames to the selection
+  let frameFileTarget: PlacedImage | null = null;
+  fileInput.addEventListener("cancel", () => { frameFileTarget = null; });
 
   fileInput.addEventListener("change", async () => {
     const files = Array.from(fileInput.files ?? []);
+    const target = frameFileTarget;
+    frameFileTarget = null;
     fileInput.value = "";
     if (files.length === 0) return;
 
     const images = await loadFiles(files);
     if (!images) return;
 
-    if (frameFileMode) {
-      frameFileMode = false;
-      const img = selectedImage();
-      if (!img) return;
+    if (target) {
+      if (!placed.includes(target)) return;
       for (const created of images) {
         // Reuse the decoded source; new states go last in the sequence.
-        img.anim.frames.push(makeFrame(created.source));
+        target.anim.frames.push(makeFrame(created.source));
+      }
+      if (mode === "scene" && selectedId === target.id) {
+        previewFrameId = target.anim.frames[target.anim.frames.length - images.length].id;
       }
       syncUi();
       requestDraw();
@@ -213,7 +217,29 @@ export function renderWorkspace(
   keyHandle.className = "key-handle";
   keyOverlay.append(keyHandle);
 
-  viewport.append(canvas, keyOverlay);
+  const frameSwitcher = document.createElement("div");
+  frameSwitcher.className = "frame-switcher";
+  frameSwitcher.hidden = true;
+  const frameCounter = document.createElement("span");
+  frameCounter.setAttribute("aria-live", "polite");
+  const frameStep = (label: string, symbol: string, step: number) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = symbol;
+    localize(button, "aria-label", label);
+    button.addEventListener("click", () => {
+      const img = selectedImage();
+      if (!img) return;
+      const frames = img.anim.frames;
+      const index = frames.findIndex((frame) => frame.id === scenePreviewFrame()?.id);
+      selectPreviewFrame(frames[(index + step + frames.length) % frames.length].id);
+    });
+    return button;
+  };
+  frameSwitcher.append(
+    frameStep("Previous frame", "‹", -1), frameCounter, frameStep("Next frame", "›", 1)
+  );
+  viewport.append(canvas, keyOverlay, frameSwitcher);
 
   canvasColumn.append(viewport);
   body.append(canvasColumn);
@@ -232,6 +258,8 @@ export function renderWorkspace(
 
   const placed: PlacedImage[] = [];
   let selectedId: number | null = null;
+  let expandedFramesId: number | null = null;
+  let previewFrameId: number | null = null;
   let mode: Mode = "scene"; // Scene is active by default
   // Active clean frame preview overlay (see the Preview button handling below).
   let preview: PreviewHandle | null = null;
@@ -253,6 +281,31 @@ export function renderWorkspace(
   const selectedImage = (): PlacedImage | null =>
     placed.find((i) => i.id === selectedId) ?? null;
 
+  const scenePreviewFrame = () => {
+    if (mode !== "scene") return undefined;
+    const frames = selectedImage()?.anim.frames;
+    return frames?.find((frame) => frame.id === previewFrameId) ?? frames?.[0];
+  };
+
+  const selectPreviewFrame = (id: number) => {
+    previewFrameId = id;
+    syncUi();
+    requestDraw();
+  };
+
+  const displayImage = (img: PlacedImage): PlacedImage => {
+    const frame = img.id === selectedId ? scenePreviewFrame() : undefined;
+    if (!frame) return img;
+    return {
+      ...img,
+      pos: { x: img.pos.x + frame.offsetX, y: img.pos.y + frame.offsetY },
+      pivot: { x: img.pivot.x + frame.offsetX, y: img.pivot.y + frame.offsetY },
+      anim: { frames: [frame], loop: false },
+    };
+  };
+
+  const displayImages = () => mode === "scene" ? placed.map(displayImage) : placed;
+
   // Selected position keyframe of the currently selected object (Animation mode).
   let selectedKeyId: number | null = null;
   let selectedCameraKeyId: number | null = null;
@@ -267,6 +320,12 @@ export function renderWorkspace(
   };
 
   const layersPanel = createLayersPanel({
+    onToggleFrames: (id) => {
+      expandedFramesId = expandedFramesId === id ? null : id;
+      selectedId = id;
+      syncUi();
+      requestDraw();
+    },
     onSelect: (id) => {
       selectedId = id;
       syncUi();
@@ -301,8 +360,9 @@ export function renderWorkspace(
 
   // Frames panel: sequence editor for the object selected in Layers.
   const framesPanel = createFramesPanel({
+    onPreviewFrame: selectPreviewFrame,
     onAddFrame: () => {
-      frameFileMode = true;
+      frameFileTarget = selectedImage();
       fileInput.click(); // reuse the existing import mechanism
     },
     onSetDuration: (frameIndex, ms) => {
@@ -505,6 +565,21 @@ export function renderWorkspace(
     },
   });
 
+  const groupNameLabel = document.createElement("label");
+  groupNameLabel.className = "group-name";
+  const groupNameText = document.createElement("span");
+  localize(groupNameText, "textContent", "Group name");
+  const groupName = document.createElement("input");
+  groupName.type = "text";
+  groupName.addEventListener("change", () => {
+    const img = selectedImage();
+    if (!img || img.id !== expandedFramesId) return;
+    img.name = groupName.value.trim() || undefined;
+    syncUi();
+  });
+  groupNameLabel.append(groupNameText, groupName);
+  framesPanel.element.prepend(groupNameLabel);
+
   sidePanels.append(layersPanel.element, framesPanel.element);
   body.append(sidePanels);
 
@@ -558,9 +633,17 @@ export function renderWorkspace(
     cameraModeButton.classList.toggle("active", mode === "camera");
     animationModeButton.classList.toggle("active", mode === "animation");
     timelineUI.element.style.display = animating ? "" : "none";
-    framesPanel.element.style.display = animating ? "" : "none";
-    layersPanel.refresh(placed, editable ? selectedId : null);
-    framesPanel.refresh(placed, animating ? selectedId : null);
+    const editingFrames = editable && selectedId !== null && selectedId === expandedFramesId;
+    framesPanel.element.style.display = animating || editingFrames ? "" : "none";
+    framesPanel.element.classList.toggle("scene-frames", editingFrames);
+    groupNameLabel.hidden = !editingFrames;
+    if (editingFrames && document.activeElement !== groupName) {
+      const img = selectedImage();
+      groupName.value = img?.name || img?.source.name || "";
+    }
+    layersPanel.refresh(placed, mode === "camera" ? null : selectedId, editingFrames ? selectedId : null, editable);
+    framesPanel.refresh(placed, animating || editingFrames ? selectedId : null,
+      editingFrames ? scenePreviewFrame()?.id : undefined);
     framesPanel.setSelectedKey(selectedKeyId);
     framesPanel.setCameraData(animating && selectedId === null ? {
       positionKeys: scene.cameraTrack.keyframes,
@@ -605,6 +688,8 @@ export function renderWorkspace(
       timeline.setDuration(loaded.duration);
       timeline.seek(0);
       selectedId = null;
+      expandedFramesId = null;
+      previewFrameId = null;
       selectedKeyId = null;
       selectedCameraKeyId = null;
       syncUi();
@@ -669,12 +754,28 @@ export function renderWorkspace(
       camera,
       w,
       h,
-      placed,
+      displayImages(),
       selId,
       mode !== "scene", // frame + dimming are hidden in Scene mode
       timeline.currentTime, // shared clock drives per-object frame selection
       animating // positional keyframes apply only while animating
     );
+
+    const frameImage = mode === "scene" && !preview ? selectedImage() : null;
+    frameSwitcher.hidden = !frameImage || frameImage.anim.frames.length < 2;
+    if (frameImage && !frameSwitcher.hidden) {
+      const displayed = displayImage(frameImage);
+      const corners = CORNER_LIST.map((corner) =>
+        camera.sceneToScreen(displayCornerPos(displayed, corner, 0, false)));
+      const left = Math.min(...corners.map((corner) => corner.x));
+      const right = Math.max(...corners.map((corner) => corner.x));
+      const top = Math.min(...corners.map((corner) => corner.y));
+      frameSwitcher.style.left = `${Math.min(Math.max((left + right) / 2, 62), w - 62)}px`;
+      frameSwitcher.style.top = `${Math.max(4, top - frameSwitcher.offsetHeight - 8)}px`;
+      const index = frameImage.anim.frames.findIndex((frame) => frame.id === scenePreviewFrame()?.id);
+      const count = `${index + 1} / ${frameImage.anim.frames.length}`;
+      if (frameCounter.textContent !== count) frameCounter.textContent = count;
+    }
 
     // Selected keyframe: ghost outline at its stored coordinates + draggable diamond.
     const img = animating ? selectedImage() : null;
@@ -716,6 +817,12 @@ export function renderWorkspace(
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
+  const basePointerPosition = (event: PointerEvent) => {
+    const point = pointerScenePos(event);
+    const frame = scenePreviewFrame();
+    return { x: point.x - (frame?.offsetX ?? 0), y: point.y - (frame?.offsetY ?? 0) };
+  };
+
   // Distance in screen px from a point to the frame border.
   const distanceToFrameBorder = (screen: { x: number; y: number }): number => {
     const r = scene.frameRect();
@@ -754,16 +861,17 @@ export function renderWorkspace(
     const key = animate ? selectedKey() : null;
 
     // Priority: corner handles of the selection -> pivot dot -> image body.
-    const handle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, animate) : null;
+    const displayed = sel ? displayImage(sel) : null;
+    const handle = displayed ? hitTestHandle(camera, displayed, screen, timeline.currentTime, animate) : null;
     if (handle) {
       dragMode = "resize";
       draggedImage = sel;
       resizeCorner = handle;
-    } else if (sel && mode === "scene" && hitTestPivot(camera, sel, screen)) {
+    } else if (displayed && mode === "scene" && hitTestPivot(camera, displayed, screen)) {
       dragMode = "pivot";
       draggedImage = sel;
     } else {
-      const hit = hitTestImage(placed, p, timeline.currentTime, animate);
+      const hit = hitTestImage(displayImages(), p, timeline.currentTime, animate);
       if (hit) {
         // Dragging moves position data through one mechanism (translateDisplayed):
         // base coordinates in Scene mode, the selected keyframe's coordinates in
@@ -772,7 +880,7 @@ export function renderWorkspace(
           !animate || (hit.id === selectedId && key !== null);
         if (draggable) {
           dragMode = "image";
-          draggedImage = hit;
+          draggedImage = placed.find((img) => img.id === hit.id) ?? null;
           draggedKey = animate ? key : null; // one mechanism: key delta or base pos delta
           selectedId = hit.id;
         } else {
@@ -810,9 +918,9 @@ export function renderWorkspace(
         }
       } else if (dragMode === "pivot" && draggedImage) {
         // Move the rotation center without visually shifting the image.
-        setPivotKeepingDisplay(draggedImage, pointerScenePos(e), timeline.currentTime, false);
+        setPivotKeepingDisplay(draggedImage, basePointerPosition(e), timeline.currentTime, false);
       } else if (dragMode === "resize" && draggedImage && resizeCorner) {
-        resizeImagePreservingAspect(draggedImage, resizeCorner, pointerScenePos(e));
+        resizeImagePreservingAspect(draggedImage, resizeCorner, basePointerPosition(e));
       }
       lastPointer = { x: e.clientX, y: e.clientY };
       requestDraw();
@@ -828,12 +936,12 @@ export function renderWorkspace(
       }
       const sel = selectedImage();
       // Only Scene mode reaches this branch; animation is never applied here.
-      const overHandle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, false) !== null : false;
+      const overHandle = sel ? hitTestHandle(camera, displayImage(sel), screen, timeline.currentTime, false) !== null : false;
       canvas.classList.remove("frame-hover");
       canvas.classList.toggle("resize-hover", overHandle);
       canvas.classList.toggle(
         "image-hover",
-        !overHandle && hitTestImage(placed, p, timeline.currentTime, false) !== null
+        !overHandle && hitTestImage(displayImages(), p, timeline.currentTime, false) !== null
       );
     }
   });
