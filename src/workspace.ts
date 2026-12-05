@@ -14,6 +14,8 @@ import { createLayersPanel } from "./layers";
 import { createFramesPanel } from "./frames-ui";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
+import { openFramePreview } from "./preview";
+import type { PreviewHandle } from "./preview";
 import { makeFrame, moveFrame, removeFrame } from "./frames";
 import { downloadProject, loadProjectFromFile } from "./project";
 import type { Keyframe, RotationKey, ScaleKey, OpacityKey } from "./keyframes";
@@ -134,6 +136,15 @@ export function renderWorkspace(
   loadProjectButton.type = "button";
   loadProjectButton.textContent = "Load Project";
 
+  // Preview: opens a clean, frame-clipped view of the composition with
+  // playback (see ./preview). It reuses the same Scene / Camera / Timeline /
+  // images state and the same rendering & playback mechanisms — it never
+  // modifies the composition, in either direction.
+  const previewButton = document.createElement("button");
+  previewButton.className = "preview-button";
+  previewButton.type = "button";
+  previewButton.textContent = "Preview";
+
   const projectFileInput = document.createElement("input");
   projectFileInput.type = "file";
   projectFileInput.accept = "application/json,.json";
@@ -170,6 +181,7 @@ export function renderWorkspace(
     duplicateButton,
     saveProjectButton,
     loadProjectButton,
+    previewButton,
     projectFileInput,
     fileInput
   );
@@ -215,8 +227,11 @@ export function renderWorkspace(
   const placed: PlacedImage[] = [];
   let selectedId: number | null = null;
   let mode: Mode = "scene"; // Scene is active by default
+  // Active clean frame preview overlay (see the Preview button handling below).
+  let preview: PreviewHandle | null = null;
 
   const setMode = (next: Mode) => {
+    if (preview) return; // the preview is read-only: no mode switch while open
     if (mode === next) return;
     mode = next;
     // Objects, their parameters, layer order and frame position are untouched:
@@ -445,6 +460,46 @@ export function renderWorkspace(
   sidePanels.append(layersPanel.element, framesPanel.element);
   body.append(sidePanels);
 
+  // --- Clean frame preview (Preview button) --------------------------------
+  // A modal overlay over the workspace showing only what is inside the camera
+  // frame, with all editor overlays hidden. It reads the very same Scene /
+  // Camera / Timeline / placed images and drives playback through the shared
+  // Timeline clock — no second animation mechanism or scene model. Opening or
+  // closing it never modifies the composition.
+
+  const closePreview = () => {
+    if (!preview) return;
+    // Pause first so no rAF loop keeps ticking after the overlay is gone.
+    timeline.pause();
+    preview.element.remove();
+    preview.destroy();
+    preview = null;
+    previewButton.classList.remove("active");
+    syncUi();
+    requestDraw();
+  };
+
+  const openPreview = () => {
+    if (preview) return;
+    // Freeze any running editor playback; the preview starts from a paused
+    // shared clock at the current time (the time itself is not reset).
+    timeline.pause();
+    preview = openFramePreview({
+      getScene: () => scene,
+      camera,
+      timeline,
+      images: placed,
+      onClose: closePreview,
+    });
+    root.append(preview.element);
+    previewButton.classList.add("active");
+  };
+
+  previewButton.addEventListener("click", () => {
+    if (preview) closePreview();
+    else openPreview();
+  });
+
   // Single point of truth for selection/mode-dependent UI (buttons + list highlight).
   const syncUi = () => {
     const animating = mode === "animation";
@@ -619,7 +674,7 @@ export function renderWorkspace(
   addImageButton.addEventListener("click", () => fileInput.click());
 
   canvas.addEventListener("pointerdown", (e) => {
-    if (!ctx) return;
+    if (!ctx || preview) return; // the preview overlay blocks editing anyway
     const p = pointerScenePos(e);
     const screen = pointerScreenPos(e);
 
@@ -943,6 +998,10 @@ export function renderWorkspace(
   // Cleanup when the workspace is removed from the DOM.
   const observer = new MutationObserver(() => {
     if (!document.body.contains(root)) {
+      if (preview) {
+        preview.destroy(); // stop the preview's rAF loop & listeners too
+        preview = null;
+      }
       resizeObserver.disconnect();
       window.removeEventListener("keydown", onKeyDown);
       unsubscribeTimeline();
