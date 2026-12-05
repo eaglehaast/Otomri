@@ -32,6 +32,10 @@ import {
   addOpacityKeyframe,
   moveOpacityKeyToTime,
   removeOpacityKeyframe,
+  addCameraPositionKeyframe,
+  removeCameraPositionKeyframe,
+  addCameraZoomKeyframe,
+  removeCameraZoomKeyframe,
 } from "./keyframes";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
@@ -249,6 +253,7 @@ export function renderWorkspace(
 
   // Selected position keyframe of the currently selected object (Animation mode).
   let selectedKeyId: number | null = null;
+  let selectedCameraKeyId: number | null = null;
   const selectedKey = (): Keyframe | null => {
     if (selectedKeyId === null) return null;
     return selectedImage()?.track.keyframes.find((k) => k.id === selectedKeyId) ?? null;
@@ -442,10 +447,51 @@ export function renderWorkspace(
       syncUi();
       requestDraw();
     },
+    onAddCameraPositionKeyframe: () => {
+      selectedCameraKeyId = addCameraPositionKeyframe(
+        scene.cameraTrack, scene.frameCenter, timeline.currentTime
+      ).id;
+      syncUi();
+    },
+    onSelectCameraPositionKeyframe: (keyId) => {
+      selectedCameraKeyId = keyId;
+      syncUi();
+    },
+    onSetCameraKeyCoordinate: (keyId, axis, value) => {
+      const key = scene.cameraTrack.keyframes.find((key) => key.id === keyId);
+      if (!key) return;
+      key[axis] = value;
+      syncUi();
+    },
+    onRemoveCameraPositionKeyframe: (keyId) => {
+      removeCameraPositionKeyframe(scene.cameraTrack, keyId);
+      if (selectedCameraKeyId === keyId) selectedCameraKeyId = null;
+      syncUi();
+    },
+    onAddCameraZoomKeyframe: () => {
+      addCameraZoomKeyframe(scene.cameraZoomTrack, timeline.currentTime);
+      syncUi();
+    },
+    onSetCameraZoomKeyValue: (keyId, percent) => {
+      const key = scene.cameraZoomTrack.keys.find((key) => key.id === keyId);
+      if (!key) return;
+      key.value = Math.max(1, percent);
+      syncUi();
+    },
+    onRemoveCameraZoomKeyframe: (keyId) => {
+      removeCameraZoomKeyframe(scene.cameraZoomTrack, keyId);
+      syncUi();
+    },
     // Cyclic playback toggle per keyframe track. Each track keeps its own
     // independent loop flag and cycle length (first..last key over the shared
     // scene clock); toggling one never affects the others or base parameters.
     onToggleTrackLoop: (track) => {
+      if (track === "camera-position" || track === "camera-zoom") {
+        const cameraTrack = track === "camera-position" ? scene.cameraTrack : scene.cameraZoomTrack;
+        cameraTrack.loop = !cameraTrack.loop;
+        syncUi();
+        return;
+      }
       const img = selectedImage();
       if (!img) return;
       if (track === "position") img.track.loop = !img.track.loop;
@@ -514,6 +560,13 @@ export function renderWorkspace(
     layersPanel.refresh(placed, editable ? selectedId : null);
     framesPanel.refresh(placed, animating ? selectedId : null);
     framesPanel.setSelectedKey(selectedKeyId);
+    framesPanel.setCameraData(animating && selectedId === null ? {
+      positionKeys: scene.cameraTrack.keyframes,
+      zoomKeys: scene.cameraZoomTrack.keys,
+      positionLoop: scene.cameraTrack.loop,
+      zoomLoop: scene.cameraZoomTrack.loop,
+    } : null);
+    framesPanel.setSelectedCameraKey(selectedCameraKeyId);
     if (!animating) keyOverlay.style.display = "none";
     else requestDraw(); // overlay (ghost + diamond) is rebuilt inside draw()
   };
@@ -551,6 +604,7 @@ export function renderWorkspace(
       timeline.seek(0);
       selectedId = null;
       selectedKeyId = null;
+      selectedCameraKeyId = null;
       syncUi();
       requestDraw();
     } catch (err) {

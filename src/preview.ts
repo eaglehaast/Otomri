@@ -58,7 +58,7 @@ export function openFramePreview(options: PreviewOptions): PreviewHandle {
   // mode (same clock, same tick loop driven by requestAnimationFrame below).
   const timelineUI = createTimelineUI(options.timeline);
   timelineUI.element.classList.add("preview-timeline");
-  const durationWrap = timelineUI.element.querySelector(".timeline-duration");
+  const durationWrap = timelineUI.element.querySelector<HTMLElement>(".timeline-duration");
   if (durationWrap) durationWrap.style.display = "none"; // read-only in preview
 
   root.append(bar, stage, timelineUI.element);
