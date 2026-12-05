@@ -284,6 +284,7 @@ button.layer-name {
 }
 
 .layer-frame-button,
+.layer-playback button,
 .frame-switcher button,
 .frame-thumbnail-button,
 .group-name input {
@@ -296,9 +297,22 @@ button.layer-name {
 }
 
 .layer-frame-button,
+.layer-playback button,
 .frame-switcher button,
 .frame-thumbnail-button {
   cursor: pointer;
+}
+
+.layer-playback:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+.layer-playback button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .layer-frame-button {

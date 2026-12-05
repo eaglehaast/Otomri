@@ -17,7 +17,7 @@ import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { openFramePreview } from "./preview";
 import type { PreviewHandle } from "./preview";
-import { makeFrame, moveFrame, removeFrame } from "./frames";
+import { frameAtTime, makeFrame, moveFrame, removeFrame, sequenceDurationMs } from "./frames";
 import { downloadProject, loadProjectFromFile } from "./project";
 import type { Keyframe, RotationKey, ScaleKey, OpacityKey } from "./keyframes";
 import {
@@ -106,6 +106,7 @@ export function renderWorkspace(
         target.anim.frames.push(makeFrame(created.source));
       }
       if (mode === "scene" && selectedId === target.id) {
+        stopGroupPlayback();
         previewFrameId = target.anim.frames[target.anim.frames.length - images.length].id;
       }
       syncUi();
@@ -231,7 +232,7 @@ export function renderWorkspace(
       const img = selectedImage();
       if (!img) return;
       const frames = img.anim.frames;
-      const index = frames.findIndex((frame) => frame.id === scenePreviewFrame()?.id);
+      const index = frames.findIndex((frame) => frame.id === displayedFrame(img)?.id);
       selectPreviewFrame(frames[(index + step + frames.length) % frames.length].id);
     });
     return button;
@@ -254,6 +255,9 @@ export function renderWorkspace(
   let scene = new Scene(3840, 3840, 1080, 1920);
   const camera = new Camera();
   const timeline = new Timeline(); // shared playback clock (camera/objects/effects)
+  const groupTimeline = new Timeline();
+  const checkedGroups = new Set<number>();
+  const playbackGroups = new Set<number>();
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
   const placed: PlacedImage[] = [];
@@ -267,6 +271,7 @@ export function renderWorkspace(
   const setMode = (next: Mode) => {
     if (preview) return; // the preview is read-only: no mode switch while open
     if (mode === next) return;
+    stopGroupPlayback();
     mode = next;
     // Objects, their parameters, layer order and frame position are untouched:
     // all modes operate on the same shared scene state.
@@ -287,14 +292,40 @@ export function renderWorkspace(
     return frames?.find((frame) => frame.id === previewFrameId) ?? frames?.[0];
   };
 
+  const stopGroupPlayback = () => {
+    groupTimeline.stop();
+    playbackGroups.clear();
+  };
+
+  const playGroups = () => {
+    if (mode !== "scene" || preview || groupTimeline.playing) return;
+    const groups = placed.filter((img) => img.anim.frames.length > 1 &&
+      (checkedGroups.size ? checkedGroups.has(img.id) : img.id === selectedId));
+    if (!groups.length) return;
+    if (groups.length !== playbackGroups.size || groups.some((img) => !playbackGroups.has(img.id))) {
+      stopGroupPlayback();
+      for (const img of groups) playbackGroups.add(img.id);
+    }
+    groupTimeline.setDuration(groups.some((img) => img.anim.loop)
+      ? Infinity : Math.max(...groups.map((img) => sequenceDurationMs(img.anim))) / 1000);
+    groupTimeline.play();
+    syncUi();
+    requestDraw();
+  };
+
+  const displayedFrame = (img: PlacedImage) =>
+    playbackGroups.has(img.id) ? frameAtTime(img.anim, groupTimeline.currentTime) :
+      img.id === selectedId ? scenePreviewFrame() : undefined;
+
   const selectPreviewFrame = (id: number) => {
+    stopGroupPlayback();
     previewFrameId = id;
     syncUi();
     requestDraw();
   };
 
   const displayImage = (img: PlacedImage): PlacedImage => {
-    const frame = img.id === selectedId ? scenePreviewFrame() : undefined;
+    const frame = displayedFrame(img);
     if (!frame) return img;
     return {
       ...img,
@@ -320,6 +351,19 @@ export function renderWorkspace(
   };
 
   const layersPanel = createLayersPanel({
+    onPlay: playGroups,
+    onPause: () => {
+      groupTimeline.pause();
+      syncUi();
+      requestDraw();
+    },
+    onTogglePlaybackGroup: (id, checked) => {
+      if (checked) checkedGroups.add(id);
+      else checkedGroups.delete(id);
+      stopGroupPlayback();
+      syncUi();
+      requestDraw();
+    },
     onToggleFrames: (id) => {
       expandedFramesId = expandedFramesId === id ? null : id;
       selectedId = id;
@@ -369,6 +413,7 @@ export function renderWorkspace(
       const img = selectedImage();
       const frame = img?.anim.frames[frameIndex];
       if (!frame) return;
+      if (img && playbackGroups.has(img.id)) stopGroupPlayback();
       frame.durationMs = ms;
       syncUi();
       requestDraw();
@@ -399,6 +444,7 @@ export function renderWorkspace(
     onToggleLoop: () => {
       const img = selectedImage();
       if (!img) return;
+      if (playbackGroups.has(img.id)) stopGroupPlayback();
       img.anim.loop = !img.anim.loop;
       syncUi();
       requestDraw();
@@ -603,6 +649,7 @@ export function renderWorkspace(
   };
 
   const openPreview = () => {
+    if (groupTimeline.playing) groupTimeline.pause();
     if (preview) return;
     // Freeze any running editor playback; the preview starts from a paused
     // shared clock at the current time (the time itself is not reset).
@@ -641,7 +688,13 @@ export function renderWorkspace(
       const img = selectedImage();
       groupName.value = img?.name || img?.source.name || "";
     }
-    layersPanel.refresh(placed, mode === "camera" ? null : selectedId, editingFrames ? selectedId : null, editable);
+    const invalidGroups = [...checkedGroups].filter((id) =>
+      !placed.some((img) => img.id === id && img.anim.frames.length > 1));
+    for (const id of invalidGroups) checkedGroups.delete(id);
+    if ([...playbackGroups].some((id) =>
+      !placed.some((img) => img.id === id && img.anim.frames.length > 1))) stopGroupPlayback();
+    layersPanel.refresh(placed, mode === "camera" ? null : selectedId,
+      editingFrames ? selectedId : null, editable, checkedGroups, groupTimeline.playing);
     framesPanel.refresh(placed, animating || editingFrames ? selectedId : null,
       editingFrames ? scenePreviewFrame()?.id : undefined);
     framesPanel.setSelectedKey(selectedKeyId);
@@ -690,6 +743,8 @@ export function renderWorkspace(
       selectedId = null;
       expandedFramesId = null;
       previewFrameId = null;
+      checkedGroups.clear();
+      stopGroupPlayback();
       selectedKeyId = null;
       selectedCameraKeyId = null;
       syncUi();
@@ -721,8 +776,11 @@ export function renderWorkspace(
   const drawFrame = (now: number) => {
     raf = 0;
     timeline.tick(now);
+    const wasPlaying = groupTimeline.playing;
+    groupTimeline.tick(now);
+    if (wasPlaying && !groupTimeline.playing) syncUi();
     draw();
-    if (timeline.playing) {
+    if (timeline.playing || groupTimeline.playing) {
       raf = requestAnimationFrame(drawFrame);
     }
   };
@@ -772,7 +830,7 @@ export function renderWorkspace(
       const top = Math.min(...corners.map((corner) => corner.y));
       frameSwitcher.style.left = `${Math.min(Math.max((left + right) / 2, 62), w - 62)}px`;
       frameSwitcher.style.top = `${Math.max(4, top - frameSwitcher.offsetHeight - 8)}px`;
-      const index = frameImage.anim.frames.findIndex((frame) => frame.id === scenePreviewFrame()?.id);
+      const index = frameImage.anim.frames.findIndex((frame) => frame.id === displayedFrame(frameImage)?.id);
       const count = `${index + 1} / ${frameImage.anim.frames.length}`;
       if (frameCounter.textContent !== count) frameCounter.textContent = count;
     }
@@ -819,7 +877,7 @@ export function renderWorkspace(
 
   const basePointerPosition = (event: PointerEvent) => {
     const point = pointerScenePos(event);
-    const frame = scenePreviewFrame();
+    const frame = draggedImage && mode === "scene" ? displayedFrame(draggedImage) : undefined;
     return { x: point.x - (frame?.offsetX ?? 0), y: point.y - (frame?.offsetY ?? 0) };
   };
 

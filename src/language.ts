@@ -1,4 +1,6 @@
 const russian = new Map<string, string>([
+  ["Include in playback: {0}", "Включить в воспроизведение: {0}"],
+  ["Play checked groups or the selected group", "Проиграть отмеченные группы или выбранную группу"],
   ["Frames ({0})", "Кадры ({0})"],
   ["Group name", "Название группы"],
   ["Previous frame", "Предыдущий кадр"],

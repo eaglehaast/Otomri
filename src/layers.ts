@@ -9,12 +9,16 @@ import type { PlacedImage } from "./images";
 export interface LayersPanel {
   element: HTMLElement;
   // Rebuild the row list from the current image order.
-  refresh: (images: PlacedImage[], selectedId: number | null, expandedId: number | null, editable: boolean) => void;
+  refresh: (images: PlacedImage[], selectedId: number | null, expandedId: number | null,
+    editable: boolean, checkedIds: ReadonlySet<number>, playing: boolean) => void;
 }
 
 export function createLayersPanel(options: {
   onSelect: (id: number) => void;
   onToggleFrames: (id: number) => void;
+  onTogglePlaybackGroup: (id: number, checked: boolean) => void;
+  onPlay: () => void;
+  onPause: () => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onSetRotation: (degrees: number) => void;
   onSetOpacity: (percent: number) => void;
@@ -99,7 +103,18 @@ export function createLayersPanel(options: {
   resetOp.addEventListener("click", () => options.onSetOpacity(100));
 
   props.append(rotLabel, rotInput, resetRot, opLabel, opInput, resetOp);
-  root.append(heading, list, props);
+  const playback = document.createElement("div");
+  playback.className = "layer-playback";
+  const play = document.createElement("button");
+  const pause = document.createElement("button");
+  play.type = pause.type = "button";
+  localize(play, "textContent", "Play");
+  localize(pause, "textContent", "Pause");
+  localize(play, "title", "Play checked groups or the selected group");
+  play.addEventListener("click", options.onPlay);
+  pause.addEventListener("click", options.onPause);
+  playback.append(play, pause);
+  root.append(heading, playback, list, props);
 
   let dragFromIndex: number | null = null;
 
@@ -109,7 +124,8 @@ export function createLayersPanel(options: {
     }
   };
 
-  const buildRow = (img: PlacedImage, index: number, expanded: boolean, editable: boolean): HTMLLIElement => {
+  const buildRow = (img: PlacedImage, index: number, expanded: boolean,
+    editable: boolean, checked: boolean): HTMLLIElement => {
     const li = document.createElement("li");
     li.className = "layer-row";
     li.draggable = true;
@@ -138,6 +154,14 @@ export function createLayersPanel(options: {
 
     li.addEventListener("click", () => options.onSelect(img.id));
     if (editable) {
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = checked;
+      checkbox.disabled = img.anim.frames.length < 2;
+      localize(checkbox, "aria-label", "Include in playback: {0}", name.textContent);
+      checkbox.addEventListener("click", (event) => event.stopPropagation());
+      checkbox.addEventListener("change", () => options.onTogglePlaybackGroup(img.id, checkbox.checked));
+      li.prepend(checkbox);
       const frames = document.createElement("button");
       frames.type = "button";
       frames.className = "layer-frame-button";
@@ -194,11 +218,16 @@ export function createLayersPanel(options: {
     return li;
   };
 
-  const refresh: LayersPanel["refresh"] = (images, selectedId, expandedId, editable) => {
+  const refresh: LayersPanel["refresh"] = (images, selectedId, expandedId, editable, checkedIds, playing) => {
+    playback.hidden = !editable;
+    play.disabled = playing || !images.some((img) =>
+      img.anim.frames.length > 1 && (checkedIds.has(img.id) || img.id === selectedId));
+    pause.disabled = !playing;
     list.innerHTML = "";
     // Top of the list corresponds to the frontmost image (last in array).
     for (let i = images.length - 1; i >= 0; i--) {
-      const li = buildRow(images[i], images.length - 1 - i, images[i].id === expandedId, editable);
+      const img = images[i];
+      const li = buildRow(img, images.length - 1 - i, img.id === expandedId, editable, checkedIds.has(img.id));
       if (images[i].id === selectedId) li.classList.add("selected");
       list.append(li);
     }
