@@ -706,3 +706,91 @@ body {
   opacity: 0.4;
   cursor: default;
 }
+
+/* Preview button: same header-button look as Duplicate / Save Project. */
+.preview-button {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.preview-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.preview-button.active {
+  color: var(--bg);
+  background: var(--accent);
+}
+
+/* Clean frame preview overlay (modal over the workspace). */
+.preview-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: rgba(8, 9, 11, 0.96);
+}
+
+.workspace {
+  position: relative;
+}
+
+.preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-shrink: 0;
+}
+
+.preview-label {
+  font-size: 0.9rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.preview-close-button {
+  margin-left: auto;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.preview-close-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.preview-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.preview-canvas {
+  display: block;
+}
+
+.preview-timeline {
+  flex-shrink: 0;
+}

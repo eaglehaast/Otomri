@@ -12,6 +12,23 @@ export const HANDLE_HIT = 10; // screen px: grab radius around a corner marker
 const PIVOT_RADIUS = 5; // screen px: pivot dot radius
 export const PIVOT_HIT = 9; // screen px: grab radius around the pivot dot
 
+// Editor chrome options: what the pass draws around the actual content.
+// Defaults match the editor view; Preview passes an all-off config so only
+// the frame-clipped content is rendered (see renderWorkspacePreview).
+export interface RenderChrome {
+  grid: boolean; // background grid lines
+  frameOverlay: boolean; // dimmed area outside the frame + frame border
+  sceneOutline: boolean; // thin rectangle around the whole scene
+  selection: boolean; // selection box, corner handles, pivot dot
+}
+
+const EDITOR_CHROME: RenderChrome = {
+  grid: true,
+  frameOverlay: true,
+  sceneOutline: true,
+  selection: true,
+};
+
 export function renderScene(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
@@ -22,7 +39,8 @@ export function renderScene(
   selectedId: number | null = null,
   showFrame = true,
   time = 0, // shared scene time (seconds) used to resolve animated frames
-  animate = false // apply positional keyframes (Animation mode)
+  animate = false, // apply positional keyframes (Animation mode)
+  chrome: RenderChrome = EDITOR_CHROME
 ): void {
   ctx.clearRect(0, 0, viewportW, viewportH);
 
@@ -36,7 +54,7 @@ export function renderScene(
 
   // Grid (unobtrusive)
   const step = scene.gridStep() * camera.getScale();
-  if (step >= 4) {
+  if (chrome.grid && step >= 4) {
     ctx.strokeStyle = "rgba(214, 218, 225, 0.07)";
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -89,7 +107,7 @@ export function renderScene(
   ctx.restore();
 
   // Frame rectangle in screen coordinates (Camera mode only)
-  if (showFrame) {
+  if (showFrame && chrome.frameOverlay) {
     const r = scene.frameRect();
     const tl = camera.sceneToScreen({ x: r.x, y: r.y });
     const fw = r.w * camera.getScale();
@@ -111,13 +129,15 @@ export function renderScene(
   }
 
   // Scene outline
-  ctx.strokeStyle = "rgba(38, 43, 51, 1)";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(origin.x + 0.5, origin.y + 0.5, sw - 1, sh - 1);
+  if (chrome.sceneOutline) {
+    ctx.strokeStyle = "rgba(38, 43, 51, 1)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(origin.x + 0.5, origin.y + 0.5, sw - 1, sh - 1);
+  }
 
   // Selection: rotated bounding box with four corner markers and a pivot dot
   // (drawn above the dim layer). Same geometry as rendering / hit-testing.
-  const selected = images.find((i) => i.id === selectedId);
+  const selected = chrome.selection ? images.find((i) => i.id === selectedId) : undefined;
   if (selected) {
     const r = displayRect(selected, time, animate);
     const pv = camera.sceneToScreen(displayPivot(selected, time, animate));
@@ -181,4 +201,62 @@ export function hitTestPivot(
 ): boolean {
   const p = camera.sceneToScreen(displayPivot(img, t, animate));
   return Math.hypot(p.x - screen.x, p.y - screen.y) <= PIVOT_HIT;
+}
+
+// Clean frame preview: renders the same scene data through the same code path
+// as renderScene (identical content resolution), but with every editor overlay
+// turned off and everything outside the camera frame clipped away. The frame's
+// aspect ratio is preserved: the canvas is sized to fit the frame inside the
+// given box. No second animation model here — callers pass the shared timeline
+// time and animate flag they already use for the editor view.
+export function renderWorkspacePreview(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  camera: Camera,
+  images: PlacedImage[],
+  boxW: number,
+  boxH: number,
+  time: number,
+  animate: boolean
+): void {
+  const r = scene.frameRect();
+  // Uniform scale that fits the frame into the box: proportions are preserved.
+  const k = Math.min(boxW / r.w, boxH / r.h);
+  const w = Math.max(1, Math.floor(r.w * k));
+  const h = Math.max(1, Math.floor(r.h * k));
+  const dpr = window.devicePixelRatio || 1;
+  if (ctx.canvas.width !== w * dpr || ctx.canvas.height !== h * dpr) {
+    ctx.canvas.width = w * dpr;
+    ctx.canvas.height = h * dpr;
+  }
+  ctx.canvas.style.width = `${w}px`;
+  ctx.canvas.style.height = `${h}px`;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Point the shared camera at the frame: its top-left corner maps to (0,0)
+  // of the preview canvas. This mutates no scene data; the editor calls
+  // camera.fit() before every draw, so leaving the preview restores the
+  // fitted transform automatically on the next repaint.
+  camera.setTransform(k, -r.x * k, -r.y * k);
+
+  ctx.fillStyle = "#000"; // clear the whole canvas (letterbox-safe base)
+  ctx.fillRect(0, 0, w, h);
+
+  // Same rendering mechanism, no grid / dimming / borders / selection.
+  renderScene(ctx, scene, camera, w, h, images, null, false, time, animate, {
+    grid: false,
+    frameOverlay: false,
+    sceneOutline: false,
+    selection: false,
+  });
+
+  // Clip out everything beyond the frame edges: paint the margins black.
+  // (Only visible when rounding leaves a sub-pixel strip.)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.rect(0, 0, r.w * k, r.h * k); // frame area becomes a hole (evenodd)
+  ctx.fillStyle = "#000";
+  ctx.fill("evenodd");
+  ctx.restore();
 }

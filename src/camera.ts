@@ -17,6 +17,15 @@ export class Camera {
     this.offsetY = (viewportH - scene.height * this.scale) / 2;
   }
 
+  // Explicit transform override (used by the clean frame preview to map the
+  // camera frame onto the preview canvas). Editor playback is unaffected:
+  // draw() calls fit() before every render, restoring the fitted transform.
+  setTransform(scale: number, offsetX: number, offsetY: number): void {
+    this.scale = scale;
+    this.offsetX = offsetX;
+    this.offsetY = offsetY;
+  }
+
   getScale(): number {
     return this.scale;
   }
