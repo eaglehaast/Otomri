@@ -195,6 +195,22 @@ body {
   cursor: default;
 }
 
+/* Save Project button: same header-button look as Duplicate. */
+.save-project-button {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.save-project-button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .layers-panel {
   width: 220px;
   flex-shrink: 0;

@@ -15,6 +15,7 @@ import { createFramesPanel } from "./frames-ui";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { makeFrame, moveFrame, removeFrame } from "./frames";
+import { downloadProject } from "./project";
 import type { Keyframe, RotationKey, ScaleKey, OpacityKey } from "./keyframes";
 import {
   addKeyframe,
@@ -117,6 +118,14 @@ export function renderWorkspace(
   duplicateButton.textContent = "Duplicate";
   duplicateButton.disabled = true;
 
+  // Save Project: downloads the whole document as one self-contained JSON file
+  // (see ./project). Available in every mode — it serializes only persistent
+  // data, never transient UI or playback-computed values.
+  const saveProjectButton = document.createElement("button");
+  saveProjectButton.className = "save-project-button";
+  saveProjectButton.type = "button";
+  saveProjectButton.textContent = "Save Project";
+
   // Mode switcher: Scene (image editing) / Camera (frame positioning).
   const modeGroup = document.createElement("div");
   modeGroup.className = "mode-switch";
@@ -146,6 +155,7 @@ export function renderWorkspace(
     modeGroup,
     addImageButton,
     duplicateButton,
+    saveProjectButton,
     fileInput
   );
 
@@ -448,6 +458,10 @@ export function renderWorkspace(
     selectedId = copy.id;
     syncUi();
     requestDraw();
+  });
+
+  saveProjectButton.addEventListener("click", () => {
+    downloadProject({ scene, camera, timeline, images: placed });
   });
 
   let raf = 0;
