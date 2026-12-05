@@ -4,8 +4,8 @@
 import type { Scene, Vec2 } from "./scene";
 import type { FrameSequence } from "./frames";
 import { createSequence, makeFrame, nextFrameId } from "./frames";
-import type { PositionTrack, RotationTrack, ScaleTrack } from "./keyframes";
-import { createTrack, createRotationTrack, createScaleTrack, nextKeyframeId } from "./keyframes";
+import type { PositionTrack, RotationTrack, ScaleTrack, OpacityTrack } from "./keyframes";
+import { createTrack, createRotationTrack, createScaleTrack, createOpacityTrack, nextKeyframeId } from "./keyframes";
 
 export interface ImageSource {
   element: HTMLImageElement;
@@ -21,11 +21,33 @@ export interface PlacedImage {
   width: number; // display size in scene units (scale changes this only)
   height: number;
   rotation: number; // degrees, around the pivot (base value / static in Scene)
+  opacity: number; // base opacity percent 0..100 (default 100; static in Scene)
   pivot: Vec2; // rotation pivot in scene coordinates (default: image center)
   anim: FrameSequence; // frame sequence; the original image is its first state
   track: PositionTrack; // positional keyframes; pos itself is the base position
   rotTrack: RotationTrack; // rotation keyframes; independent of the position track
   scaleTrack: ScaleTrack; // scale keyframes (% of base size); independent tracks
+  opacityTrack: OpacityTrack; // opacity keyframes (%); independent track
+}
+
+// --- ID reservation helper (used by project loading) -------------------------
+// Reserve an explicit id for a restored image: bumps the counter above it so
+// subsequent new images get fresh unique ids.
+export function reserveImageId(id: number): void {
+  if (id >= nextId) nextId = id + 1;
+}
+
+// Build an ImageSource from an already-decoded element (project restore path).
+export function makeImageSource(
+  element: HTMLImageElement,
+  name: string
+): ImageSource {
+  return {
+    element,
+    name,
+    naturalWidth: element.naturalWidth,
+    naturalHeight: element.naturalHeight,
+  };
 }
 
 // Pivot at the image center for a given top-left position and size.
@@ -75,11 +97,13 @@ export async function importImages(files: File[]): Promise<PlacedImage[]> {
       width: source.naturalWidth,
       height: source.naturalHeight,
       rotation: 0,
+      opacity: 100, // default: fully opaque
       pivot: centerPivot({ x: 0, y: 0 }, source.naturalWidth, source.naturalHeight),
       anim: createSequence(makeFrame(source)), // original image = first state
       track: createTrack(),
       rotTrack: createRotationTrack(),
       scaleTrack: createScaleTrack(),
+      opacityTrack: createOpacityTrack(),
     };
   });
 }
@@ -93,6 +117,7 @@ export function duplicateImage(img: PlacedImage): PlacedImage {
     width: img.width,
     height: img.height,
     rotation: img.rotation,
+    opacity: img.opacity,
     pivot: { x: img.pivot.x + 120, y: img.pivot.y + 120 },
     // Same frame sources and settings, but an independent sequence object so
     // later frame edits on one copy don't affect the other.
@@ -102,12 +127,19 @@ export function duplicateImage(img: PlacedImage): PlacedImage {
     },
     track: {
       keyframes: img.track.keyframes.map((k) => ({ ...k, id: nextKeyframeId() })),
+      loop: img.track.loop,
     },
     rotTrack: {
       keys: img.rotTrack.keys.map((k) => ({ ...k, id: nextKeyframeId() })),
+      loop: img.rotTrack.loop,
     },
     scaleTrack: {
       keys: img.scaleTrack.keys.map((k) => ({ ...k, id: nextKeyframeId() })),
+      loop: img.scaleTrack.loop,
+    },
+    opacityTrack: {
+      keys: img.opacityTrack.keys.map((k) => ({ ...k, id: nextKeyframeId() })),
+      loop: img.opacityTrack.loop,
     },
   };
 }

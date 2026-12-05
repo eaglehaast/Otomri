@@ -1,7 +1,7 @@
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import { renderScene, hitTestHandle, hitTestPivot } from "./renderer";
-import { hitTestImage, setPivotKeepingDisplay, displayScale } from "./render";
+import { hitTestImage, setPivotKeepingDisplay, displayScale, translateDisplayed } from "./render";
 import {
   PlacedImage,
   Corner,
@@ -15,7 +15,8 @@ import { createFramesPanel } from "./frames-ui";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { makeFrame, moveFrame, removeFrame } from "./frames";
-import type { Keyframe, RotationKey, ScaleKey } from "./keyframes";
+import { downloadProject, loadProjectFromFile } from "./project";
+import type { Keyframe, RotationKey, ScaleKey, OpacityKey } from "./keyframes";
 import {
   addKeyframe,
   moveKeyframeToTime,
@@ -26,6 +27,9 @@ import {
   addScaleKeyframe,
   moveScaleKeyToTime,
   removeScaleKeyframe,
+  addOpacityKeyframe,
+  moveOpacityKeyToTime,
+  removeOpacityKeyframe,
 } from "./keyframes";
 
 const FRAME_EDGE_HIT = 12; // screen px: grabbing the frame border moves the frame
@@ -114,6 +118,27 @@ export function renderWorkspace(
   duplicateButton.textContent = "Duplicate";
   duplicateButton.disabled = true;
 
+  // Save Project: downloads the whole document as one self-contained JSON file
+  // (see ./project). Available in every mode — it serializes only persistent
+  // data, never transient UI or playback-computed values.
+  const saveProjectButton = document.createElement("button");
+  saveProjectButton.className = "save-project-button";
+  saveProjectButton.type = "button";
+  saveProjectButton.textContent = "Save Project";
+
+  // Load Project: picks a saved .json file and restores the whole document.
+  // Parsing/validation happens in ./project; the current composition is only
+  // replaced after every piece decoded successfully (see applyLoaded below).
+  const loadProjectButton = document.createElement("button");
+  loadProjectButton.className = "save-project-button";
+  loadProjectButton.type = "button";
+  loadProjectButton.textContent = "Load Project";
+
+  const projectFileInput = document.createElement("input");
+  projectFileInput.type = "file";
+  projectFileInput.accept = "application/json,.json";
+  projectFileInput.className = "hidden-file-input";
+
   // Mode switcher: Scene (image editing) / Camera (frame positioning).
   const modeGroup = document.createElement("div");
   modeGroup.className = "mode-switch";
@@ -143,6 +168,9 @@ export function renderWorkspace(
     modeGroup,
     addImageButton,
     duplicateButton,
+    saveProjectButton,
+    loadProjectButton,
+    projectFileInput,
     fileInput
   );
 
@@ -177,7 +205,9 @@ export function renderWorkspace(
   sidePanels.className = "side-panels";
   root.append(header, body);
 
-  const scene = new Scene(3840, 3840, 1080, 1920);
+  // Scene is mutable only in its frame parameters; width/height are readonly.
+  // Project loading rebuilds it entirely, so the workspace holds it via `let`.
+  let scene = new Scene(3840, 3840, 1080, 1920);
   const camera = new Camera();
   const timeline = new Timeline(); // shared playback clock (camera/objects/effects)
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -232,6 +262,16 @@ export function renderWorkspace(
       const img = mode === "scene" ? selectedImage() : null;
       if (!img) return;
       img.rotation = degrees;
+      syncUi();
+      requestDraw();
+    },
+    // Opacity is a static Scene-mode base parameter (0..100%), default 100.
+    // Like rotation, it never touches keyframes; in Animation mode the opacity
+    // track overrides it while animating (see displayOpacity).
+    onSetOpacity: (percent) => {
+      const img = mode === "scene" ? selectedImage() : null;
+      if (!img) return;
+      img.opacity = Math.min(Math.max(percent, 0), 100);
       syncUi();
       requestDraw();
     },
@@ -295,9 +335,11 @@ export function renderWorkspace(
     onSetKeyCoordinate: (keyId, axis, value) => {
       const img = selectedImage();
       const key = img?.track.keyframes.find((k) => k.id === keyId);
-      if (!key) return;
-      if (axis === "x") key.x = value;
-      else key.y = value;
+      if (!img || !key) return;
+      // Same mechanism as dragging: a scene-space delta applied to the key.
+      const dx = axis === "x" ? value - key.x : 0;
+      const dy = axis === "y" ? value - key.y : 0;
+      translateDisplayed(img, dx, dy, key, true);
       syncUi();
       requestDraw();
     },
@@ -359,6 +401,45 @@ export function renderWorkspace(
       syncUi();
       requestDraw();
     },
+    // Opacity keyframes of the selected object: a fourth independent track over
+    // the same interpolation mechanism. Values are percents (0..100); editing a
+    // key never touches the base img.opacity parameter (Scene-mode data), and
+    // opacity composes with position/rotation/scale/frame animation.
+    onAddOpacityKeyframe: () => {
+      const img = selectedImage();
+      if (!img) return;
+      addOpacityKeyframe(img.opacityTrack, img, timeline.currentTime);
+      syncUi();
+      requestDraw();
+    },
+    onSetOpacityKeyValue: (keyId, percent) => {
+      const img = selectedImage();
+      const key = img?.opacityTrack.keys.find((k) => k.id === keyId);
+      if (!key) return;
+      key.value = Math.min(Math.max(percent, 0), 100);
+      syncUi();
+      requestDraw();
+    },
+    onRemoveOpacityKeyframe: (keyId) => {
+      const img = selectedImage();
+      if (!img) return;
+      removeOpacityKeyframe(img.opacityTrack, keyId);
+      syncUi();
+      requestDraw();
+    },
+    // Cyclic playback toggle per keyframe track. Each track keeps its own
+    // independent loop flag and cycle length (first..last key over the shared
+    // scene clock); toggling one never affects the others or base parameters.
+    onToggleTrackLoop: (track) => {
+      const img = selectedImage();
+      if (!img) return;
+      if (track === "position") img.track.loop = !img.track.loop;
+      else if (track === "rotation") img.rotTrack.loop = !img.rotTrack.loop;
+      else if (track === "scale") img.scaleTrack.loop = !img.scaleTrack.loop;
+      else img.opacityTrack.loop = !img.opacityTrack.loop;
+      syncUi();
+      requestDraw();
+    },
   });
 
   sidePanels.append(layersPanel.element, framesPanel.element);
@@ -396,12 +477,43 @@ export function renderWorkspace(
     requestDraw();
   });
 
+  saveProjectButton.addEventListener("click", () => {
+    downloadProject({ scene, camera, timeline, images: placed });
+  });
+
+  projectFileInput.addEventListener("change", async () => {
+    const [file] = Array.from(projectFileInput.files ?? []);
+    projectFileInput.value = "";
+    if (!file) return;
+    try {
+      const loaded = await loadProjectFromFile(file);
+      // Success path: full replacement of the composition happens here, after
+      // all data (including embedded images) has been validated & decoded.
+      scene = loaded.scene;
+      placed.length = 0;
+      placed.push(...loaded.images);
+      timeline.setDuration(loaded.duration);
+      timeline.seek(0);
+      selectedId = null;
+      selectedKeyId = null;
+      syncUi();
+      requestDraw();
+    } catch (err) {
+      // Any error leaves the current composition untouched.
+      window.alert(`Could not load project: ${(err as Error).message}`);
+    }
+  });
+
   let raf = 0;
   type DragMode = "none" | "frame" | "image" | "resize" | "key" | "pivot";
   let dragMode: DragMode = "none";
   let draggedImage: PlacedImage | null = null;
   let resizeCorner: Corner | null = null;
   let lastPointer: { x: number; y: number } | null = null;
+  // The position keyframe being dragged in Animation mode (body or diamond):
+  // captured at pointerdown so changing the selection mid-drag cannot redirect
+  // the delta to another key.
+  let draggedKey: Keyframe | null = null;
 
   const requestDraw = () => {
     if (raf) return;
@@ -528,6 +640,7 @@ export function renderWorkspace(
     // In Animation mode interaction follows the displayed (interpolated)
     // geometry; in Scene mode there is no animation applied (animate=false).
     const animate = mode === "animation";
+    const key = animate ? selectedKey() : null;
 
     // Priority: corner handles of the selection -> pivot dot -> image body.
     const handle = sel ? hitTestHandle(camera, sel, screen, timeline.currentTime, animate) : null;
@@ -541,9 +654,19 @@ export function renderWorkspace(
     } else {
       const hit = hitTestImage(placed, p, timeline.currentTime, animate);
       if (hit) {
-        dragMode = "image";
-        draggedImage = hit;
-        selectedId = hit.id;
+        // Dragging moves position data through one mechanism (translateDisplayed):
+        // base coordinates in Scene mode, the selected keyframe's coordinates in
+        // Animation mode. Without a selected position keyframe dragging is disabled.
+        const draggable =
+          !animate || (hit.id === selectedId && key !== null);
+        if (draggable) {
+          dragMode = "image";
+          draggedImage = hit;
+          draggedKey = animate ? key : null; // one mechanism: key delta or base pos delta
+          selectedId = hit.id;
+        } else {
+          dragMode = "none";
+        }
       } else {
         dragMode = "none";
         selectedId = null;
@@ -568,8 +691,12 @@ export function renderWorkspace(
       if (dragMode === "frame") {
         scene.moveFrameBy(dx, dy);
       } else if (dragMode === "image" && draggedImage) {
-        draggedImage.pos.x += dx;
-        draggedImage.pos.y += dy;
+        // Single coordinate-change mechanism for both modes: Scene moves the
+        // base pos; Animation moves the captured keyframe's coordinates.
+        translateDisplayed(draggedImage, dx, dy, draggedKey, mode === "animation");
+        if (mode === "animation") {
+          framesPanel.refresh(placed, selectedId); // sync X/Y inputs with the drag
+        }
       } else if (dragMode === "pivot" && draggedImage) {
         // Move the rotation center without visually shifting the image.
         setPivotKeepingDisplay(draggedImage, pointerScenePos(e), timeline.currentTime, false);
@@ -603,6 +730,7 @@ export function renderWorkspace(
   const endDrag = (e: PointerEvent) => {
     dragMode = "none";
     draggedImage = null;
+    draggedKey = null;
     resizeCorner = null;
     lastPointer = null;
     canvas.classList.remove("frame-dragging", "image-dragging");
@@ -615,23 +743,31 @@ export function renderWorkspace(
   canvas.addEventListener("pointercancel", endDrag);
 
   // --- Keyframe editing in Animation mode ---------------------------------
-  // Drag the diamond to move the selected keyframe's coordinates. The object's
-  // base position (Scene-mode data) is never modified by this.
+  // Drag the diamond to move the selected keyframe's coordinates through the
+  // same translateDisplayed mechanism as body dragging and numeric editing.
+  // The object's base position (Scene-mode data) is never modified by this.
   keyHandle.addEventListener("pointerdown", (e) => {
-    if (mode !== "animation" || !selectedKey()) return;
+    const key = mode === "animation" ? selectedKey() : null;
+    if (!key) return;
     e.preventDefault();
     e.stopPropagation();
     dragMode = "key";
+    draggedKey = key;
     lastPointer = { x: e.clientX, y: e.clientY };
     keyHandle.setPointerCapture(e.pointerId);
   });
   keyHandle.addEventListener("pointermove", (e) => {
     if (dragMode !== "key" || !lastPointer) return;
-    const key = selectedKey();
-    if (!key) return;
+    const img = selectedImage();
+    if (!img || !draggedKey) return;
     const scale = camera.getScale();
-    key.x += (e.clientX - lastPointer.x) / scale;
-    key.y += (e.clientY - lastPointer.y) / scale;
+    translateDisplayed(
+      img,
+      (e.clientX - lastPointer.x) / scale,
+      (e.clientY - lastPointer.y) / scale,
+      draggedKey,
+      true
+    );
     lastPointer = { x: e.clientX, y: e.clientY };
     framesPanel.refresh(placed, selectedId); // sync X/Y inputs with the drag
     requestDraw();
@@ -639,6 +775,7 @@ export function renderWorkspace(
   const endKeyDrag = (e: PointerEvent) => {
     if (dragMode !== "key") return;
     dragMode = "none";
+    draggedKey = null;
     lastPointer = null;
     if (keyHandle.hasPointerCapture(e.pointerId)) {
       keyHandle.releasePointerCapture(e.pointerId);
@@ -652,8 +789,8 @@ export function renderWorkspace(
   // rotation and scale tracks are independent but share this interaction
   // mechanism.
   let timelineTrackEl: HTMLElement | null = null;
-  let draggedTimelineKey: Keyframe | RotationKey | ScaleKey | null = null;
-  let draggingTrack: "position" | "rotation" | "scale" = "position";
+  let draggedTimelineKey: Keyframe | RotationKey | ScaleKey | OpacityKey | null = null;
+  let draggingTrack: "position" | "rotation" | "scale" | "opacity" = "position";
 
   const timelineTimeFromX = (clientX: number): number => {
     if (!timelineTrackEl) return timeline.currentTime;
@@ -670,13 +807,19 @@ export function renderWorkspace(
     timeline.seek(timelineTimeFromX(e.clientX));
     if (marker) {
       const id = Number(marker.dataset.keyId);
-      const track = (marker.dataset.track ?? "position") as "position" | "rotation" | "scale";
+      const track = (marker.dataset.track ?? "position") as
+        | "position"
+        | "rotation"
+        | "scale"
+        | "opacity";
       const key =
         track === "rotation"
           ? img.rotTrack.keys.find((k) => k.id === id)
           : track === "scale"
             ? img.scaleTrack.keys.find((k) => k.id === id)
-            : img.track.keyframes.find((k) => k.id === id);
+            : track === "opacity"
+              ? img.opacityTrack.keys.find((k) => k.id === id)
+              : img.track.keyframes.find((k) => k.id === id);
       if (key) {
         draggedTimelineKey = key;
         draggingTrack = track;
@@ -695,6 +838,8 @@ export function renderWorkspace(
       moveRotationKeyToTime(img.rotTrack, draggedTimelineKey as RotationKey, t, timeline.duration);
     } else if (draggingTrack === "scale") {
       moveScaleKeyToTime(img.scaleTrack, draggedTimelineKey as ScaleKey, t, timeline.duration);
+    } else if (draggingTrack === "opacity") {
+      moveOpacityKeyToTime(img.opacityTrack, draggedTimelineKey as OpacityKey, t, timeline.duration);
     } else {
       moveKeyframeToTime(img.track, draggedTimelineKey as Keyframe, t, timeline.duration);
     }
@@ -761,6 +906,16 @@ export function renderWorkspace(
       marker.dataset.track = "scale";
       marker.style.left = `${(key.time / timeline.duration) * 100}%`;
       marker.title = `Scale ${key.value}% at ${parseFloat(key.time.toFixed(2))}s`;
+      timelineTrackEl.append(marker);
+    }
+    // Opacity keys: same marker mechanism, fourth independent track.
+    for (const key of img.opacityTrack.keys) {
+      const marker = document.createElement("div");
+      marker.className = "key-marker opacity";
+      marker.dataset.keyId = String(key.id);
+      marker.dataset.track = "opacity";
+      marker.style.left = `${(key.time / timeline.duration) * 100}%`;
+      marker.title = `Opacity ${key.value}% at ${parseFloat(key.time.toFixed(2))}s`;
       timelineTrackEl.append(marker);
     }
   };

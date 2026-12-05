@@ -5,9 +5,10 @@
 
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
-import { positionAtTime, rotationAtTime, scaleAtTime } from "./keyframes";
+import { positionAtTime, rotationAtTime, scaleAtTime, opacityAtTime } from "./keyframes";
 import type { Corner } from "./images";
 import type { Vec2 } from "./scene";
+import type { Keyframe } from "./keyframes";
 
 export const CORNER_LIST: Corner[] = ["nw", "ne", "sw", "se"];
 
@@ -32,6 +33,15 @@ export function displayRotation(img: PlacedImage, t: number, animate: boolean): 
 // Same rule as displayRotation: keyframes apply only while animating.
 export function displayScale(img: PlacedImage, t: number, animate: boolean): number {
   return animate ? scaleAtTime(img, t) / 100 : 1;
+}
+
+// Displayed opacity (0..1 alpha) at scene time t.
+// Same rule as the other display* helpers: in Scene mode the static base
+// parameter is used; in Animation mode the opacity keyframe track overrides it
+// when present. Single source of truth for rendering.
+export function displayOpacity(img: PlacedImage, t: number, animate: boolean): number {
+  const percent = animate ? opacityAtTime(img, t) : img.opacity;
+  return Math.min(Math.max(percent, 0), 100) / 100;
 }
 
 // Displayed rectangle in scene coordinates at time t.
@@ -98,6 +108,26 @@ export function displayCornerPos(
     y: corner === "nw" || corner === "ne" ? r.y : r.y + r.h,
   };
   return rotateAround(base, displayPivot(img, t, animate), displayRotation(img, t, animate));
+}
+
+// Shift an object's position by a scene-space delta through the single
+// coordinate-change mechanism used by both dragging and numeric editing:
+// Scene mode (animate=false) moves the base pos; Animation mode moves the
+// coordinates of the given selected position keyframe (no key -> no move).
+export function translateDisplayed(
+  img: PlacedImage,
+  dx: number,
+  dy: number,
+  key: Keyframe | null,
+  animate: boolean
+): void {
+  if (!animate) {
+    img.pos = { x: img.pos.x + dx, y: img.pos.y + dy };
+    return;
+  }
+  if (!key) return; // dragging requires a selected position keyframe
+  key.x += dx;
+  key.y += dy;
 }
 
 // Move the pivot so the rotated image stays visually in place: the pre-rotation

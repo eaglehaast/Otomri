@@ -6,7 +6,7 @@
 import type { PlacedImage } from "./images";
 import type { FrameSequence } from "./frames";
 import { sequenceDurationMs } from "./frames";
-import type { Keyframe, RotationKey, ScaleKey } from "./keyframes";
+import type { Keyframe, RotationKey, ScaleKey, OpacityKey } from "./keyframes";
 
 export interface FramesPanel {
   element: HTMLElement;
@@ -36,6 +36,12 @@ export function createFramesPanel(options: {
   onAddScaleKeyframe: () => void;
   onSetScaleKeyValue: (keyId: number, percent: number) => void;
   onRemoveScaleKeyframe: (keyId: number) => void;
+  // Opacity keyframes: an independent track (% of full visibility).
+  onAddOpacityKeyframe: () => void;
+  onSetOpacityKeyValue: (keyId: number, percent: number) => void;
+  onRemoveOpacityKeyframe: (keyId: number) => void;
+  // Cyclic playback toggle for each keyframe track (independent durations).
+  onToggleTrackLoop: (track: "position" | "rotation" | "scale" | "opacity") => void;
 }): FramesPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel frames-panel";
@@ -87,6 +93,23 @@ export function createFramesPanel(options: {
   const keysList = document.createElement("ul");
   keysList.className = "layers-list keys-list";
 
+  // Cyclic playback toggle for this track (independent cycle length).
+  const makeTrackLoopRow = (
+    track: "position" | "rotation" | "scale" | "opacity",
+    label: string
+  ): { row: HTMLLabelElement; checkbox: HTMLInputElement } => {
+    const row = document.createElement("label");
+    row.className = "frames-loop track-loop";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    const span = document.createElement("span");
+    span.textContent = label;
+    checkbox.addEventListener("change", () => options.onToggleTrackLoop(track));
+    row.append(checkbox, span);
+    return { row, checkbox };
+  };
+  const positionLoop = makeTrackLoopRow("position", "Loop track");
+
   // --- Rotation keyframes of the selected object --------------------------
   const rotHeading = document.createElement("h3");
   rotHeading.className = "layers-heading";
@@ -104,6 +127,7 @@ export function createFramesPanel(options: {
 
   const rotKeysList = document.createElement("ul");
   rotKeysList.className = "layers-list keys-list";
+  const rotationLoop = makeTrackLoopRow("rotation", "Loop track");
 
   // --- Scale keyframes of the selected object -----------------------------
   const scaleHeading = document.createElement("h3");
@@ -122,12 +146,33 @@ export function createFramesPanel(options: {
 
   const scaleKeysList = document.createElement("ul");
   scaleKeysList.className = "layers-list keys-list";
+  const scaleLoop = makeTrackLoopRow("scale", "Loop track");
+
+  // --- Opacity keyframes of the selected object -----------------------------
+  const opacityHeading = document.createElement("h3");
+  opacityHeading.className = "layers-heading";
+  opacityHeading.textContent = "Opacity Keyframes";
+
+  const addOpacityKeyButton = document.createElement("button");
+  addOpacityKeyButton.type = "button";
+  addOpacityKeyButton.className = "frames-add-button keyframe-add";
+  addOpacityKeyButton.textContent = "Add Opacity Key";
+  addOpacityKeyButton.addEventListener("click", () => options.onAddOpacityKeyframe());
+
+  const opacityHint = document.createElement("p");
+  opacityHint.className = "frames-hint keys-hint";
+  opacityHint.textContent = "No opacity keyframes yet. Add one at the current time.";
+
+  const opacityKeysList = document.createElement("ul");
+  opacityKeysList.className = "layers-list keys-list";
+  const opacityLoop = makeTrackLoopRow("opacity", "Loop track");
 
   root.append(
     heading, hint, loopRow, addButton, list, info,
-    keysHeading, addKeyButton, keysHint, keysList,
-    rotHeading, addRotKeyButton, rotHint, rotKeysList,
-    scaleHeading, addScaleKeyButton, scaleHint, scaleKeysList
+    keysHeading, addKeyButton, positionLoop.row, keysHint, keysList,
+    rotHeading, addRotKeyButton, rotationLoop.row, rotHint, rotKeysList,
+    scaleHeading, addScaleKeyButton, scaleLoop.row, scaleHint, scaleKeysList,
+    opacityHeading, addOpacityKeyButton, opacityLoop.row, opacityHint, opacityKeysList
   );
 
   let selectedKeyId: number | null = null;
@@ -265,6 +310,47 @@ export function createFramesPanel(options: {
     removeButton.textContent = "\u00d7";
     removeButton.title = "Remove scale keyframe";
     removeButton.addEventListener("click", () => options.onRemoveScaleKeyframe(key.id));
+
+    li.append(num, pctWrap, removeButton);
+    return li;
+  };
+
+  const buildOpacityKeyRow = (key: OpacityKey): HTMLLIElement => {
+    const li = document.createElement("li");
+    li.className = "layer-row key-row";
+
+    const num = document.createElement("span");
+    num.className = "frame-num";
+    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+
+    const pctWrap = document.createElement("label");
+    pctWrap.className = "frame-field";
+    const pctPrefix = document.createElement("span");
+    pctPrefix.textContent = "%";
+    const pctInput = document.createElement("input");
+    pctInput.type = "number";
+    pctInput.className = "frame-offset";
+    pctInput.step = "5";
+    pctInput.min = "0";
+    pctInput.max = "100";
+    pctInput.value = String(Math.round(key.value * 100) / 100);
+    pctInput.title = "Opacity at this keyframe (0..100 percent)";
+    pctInput.addEventListener("change", () => {
+      const v = parseFloat(pctInput.value);
+      if (!Number.isFinite(v) || v < 0 || v > 100) {
+        pctInput.value = String(Math.round(key.value * 100) / 100);
+        return;
+      }
+      options.onSetOpacityKeyValue(key.id, v);
+    });
+    pctWrap.append(pctPrefix, pctInput);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "frame-remove";
+    removeButton.textContent = "\u00d7";
+    removeButton.title = "Remove opacity keyframe";
+    removeButton.addEventListener("click", () => options.onRemoveOpacityKeyframe(key.id));
 
     li.append(num, pctWrap, removeButton);
     return li;
@@ -421,16 +507,32 @@ export function createFramesPanel(options: {
     addKeyButton.style.display = editable ? "" : "none";
     rotHeading.style.display = editable ? "" : "none";
     addRotKeyButton.style.display = editable ? "" : "none";
+    scaleHeading.style.display = editable ? "" : "none";
+    addScaleKeyButton.style.display = editable ? "" : "none";
+    opacityHeading.style.display = editable ? "" : "none";
+    addOpacityKeyButton.style.display = editable ? "" : "none";
+    for (const l of [positionLoop, rotationLoop, scaleLoop, opacityLoop]) {
+      l.row.style.display = editable ? "" : "none";
+    }
     if (!img) {
       list.innerHTML = "";
       keysList.innerHTML = "";
       rotKeysList.innerHTML = "";
+      scaleKeysList.innerHTML = "";
+      opacityKeysList.innerHTML = "";
       keysHint.style.display = "none";
       rotHint.style.display = "none";
+      scaleHint.style.display = "none";
+      opacityHint.style.display = "none";
       selectedKeyId = null;
       return;
     }
     loopCheckbox.checked = img.anim.loop;
+    // Track loop toggles reflect each track's independent cyclic playback flag.
+    positionLoop.checkbox.checked = img.track.loop;
+    rotationLoop.checkbox.checked = img.rotTrack.loop;
+    scaleLoop.checkbox.checked = img.scaleTrack.loop;
+    opacityLoop.checkbox.checked = img.opacityTrack.loop;
     list.innerHTML = "";
     // Top of the list = first frame of the sequence.
     for (let i = 0; i < img.anim.frames.length; i++) {
@@ -463,6 +565,13 @@ export function createFramesPanel(options: {
       scaleKeysList.append(buildScaleKeyRow(key));
     }
     scaleHint.style.display = img.scaleTrack.keys.length === 0 ? "" : "none";
+
+    // Opacity keyframe rows (independent track, sorted by time).
+    opacityKeysList.innerHTML = "";
+    for (const key of img.opacityTrack.keys) {
+      opacityKeysList.append(buildOpacityKeyRow(key));
+    }
+    opacityHint.style.display = img.opacityTrack.keys.length === 0 ? "" : "none";
   };
 
   const setSelectedKey = (keyId: number | null) => {

@@ -18,6 +18,7 @@ export interface Keyframe {
 
 export interface PositionTrack {
   keyframes: Keyframe[]; // kept sorted by time
+  loop: boolean; // cyclic playback of this track (independent per track)
 }
 
 // Rotation keyframe: angle in degrees around the object's pivot. An entirely
@@ -30,6 +31,7 @@ export interface RotationKey {
 
 export interface RotationTrack {
   keys: RotationKey[]; // kept sorted by time
+  loop: boolean; // cyclic playback of this track (independent per track)
 }
 
 // Scale keyframe: percent of the object's base display size (100 = no change).
@@ -42,6 +44,20 @@ export interface ScaleKey {
 
 export interface ScaleTrack {
   keys: ScaleKey[]; // kept sorted by time
+  loop: boolean; // cyclic playback of this track (independent per track)
+}
+
+// Opacity keyframe: percent of full visibility (100 = opaque, 0 = invisible).
+// An entirely independent track — shares only the interpolation machinery.
+export interface OpacityKey {
+  id: number;
+  time: number; // seconds on the shared timeline
+  value: number; // percent
+}
+
+export interface OpacityTrack {
+  keys: OpacityKey[]; // kept sorted by time
+  loop: boolean; // cyclic playback of this track (independent per track)
 }
 
 let keyframeSeq = 1;
@@ -50,15 +66,19 @@ export function nextKeyframeId(): number {
 }
 
 export function createTrack(): PositionTrack {
-  return { keyframes: [] };
+  return { keyframes: [], loop: false };
 }
 
 export function createRotationTrack(): RotationTrack {
-  return { keys: [] };
+  return { keys: [], loop: false };
 }
 
 export function createScaleTrack(): ScaleTrack {
-  return { keys: [] };
+  return { keys: [], loop: false };
+}
+
+export function createOpacityTrack(): OpacityTrack {
+  return { keys: [], loop: false };
 }
 
 export function hasKeys(track: PositionTrack | null): boolean {
@@ -83,6 +103,28 @@ function interpolate<T extends { time: number }>(keys: T[], t: number, value: (k
   return value(last);
 }
 
+// Cyclic playback over the same interpolation machinery: when the track loops,
+// scene time is folded into [firstKey, lastKey] — the track's own cycle length,
+// independent per track — and interpolated there. Before the first key the
+// first key's value is held; with fewer than two keys nothing can repeat, so
+// the value stays constant (previous behavior). No separate timers: t always
+// comes from the shared scene clock.
+function sampleTrack<T extends { time: number }>(
+  keys: T[],
+  loop: boolean,
+  t: number,
+  value: (k: T) => number
+): number {
+  if (!loop || keys.length < 2) return interpolate(keys, t, value);
+  const first = keys[0].time;
+  const last = keys[keys.length - 1].time;
+  const span = last - first;
+  if (span <= 0) return value(keys[0]);
+  if (t <= first) return value(keys[0]); // before the cycle: hold the first key
+  const phase = first + ((t - first) % span);
+  return interpolate(keys, phase, value);
+}
+
 // Insert or update an entry at the given time, keeping the list sorted.
 function upsertKey<T extends { id: number; time: number }>(
   keys: T[],
@@ -103,12 +145,14 @@ function upsertKey<T extends { id: number; time: number }>(
 
 // Effective position of an object at scene time t (seconds).
 // No keys -> base position. Hold outside the key range, linear between keys.
+// With track.loop the key range repeats cyclically over the shared clock.
 export function positionAtTime(img: PlacedImage, t: number): Vec2 {
-  const keys = img.track?.keyframes;
+  const track = img.track;
+  const keys = track?.keyframes;
   if (!keys || keys.length === 0) return { x: img.pos.x, y: img.pos.y };
   return {
-    x: interpolate(keys, t, (k) => k.x),
-    y: interpolate(keys, t, (k) => k.y),
+    x: sampleTrack(keys, track.loop, t, (k) => k.x),
+    y: sampleTrack(keys, track.loop, t, (k) => k.y),
   };
 }
 
@@ -152,11 +196,13 @@ export function removeKeyframe(track: PositionTrack, keyId: number): void {
 
 // Effective rotation angle (degrees) at scene time t.
 // No keys -> the object's static rotation parameter. Hold outside the key
-// range, linear interpolation between keys.
+// range, linear interpolation between keys; with track.loop the key range
+// repeats cyclically over the shared clock.
 export function rotationAtTime(img: PlacedImage, t: number): number {
-  const keys = img.rotTrack?.keys;
+  const track = img.rotTrack;
+  const keys = track?.keys;
   if (!keys || keys.length === 0) return img.rotation;
-  return interpolate(keys, t, (k) => k.value);
+  return sampleTrack(keys, track.loop, t, (k) => k.value);
 }
 
 // Insert or update a rotation key at the given time with the object's
@@ -197,11 +243,13 @@ export function removeRotationKeyframe(track: RotationTrack, keyId: number): voi
 
 // Effective display scale (percent of base size) at scene time t.
 // No keys -> 100%. Hold outside the key range, linear interpolation between
-// keys. The object's base width/height are never modified by playback.
+// keys; with track.loop the key range repeats cyclically over the shared
+// clock. The object's base width/height are never modified by playback.
 export function scaleAtTime(img: PlacedImage, t: number): number {
-  const keys = img.scaleTrack?.keys;
+  const track = img.scaleTrack;
+  const keys = track?.keys;
   if (!keys || keys.length === 0) return 100;
-  return interpolate(keys, t, (k) => k.value);
+  return sampleTrack(keys, track.loop, t, (k) => k.value);
 }
 
 // Insert or update a scale key at the given time with the object's currently
@@ -234,6 +282,54 @@ export function moveScaleKeyToTime(
 }
 
 export function removeScaleKeyframe(track: ScaleTrack, keyId: number): void {
+  const idx = track.keys.findIndex((k) => k.id === keyId);
+  if (idx !== -1) track.keys.splice(idx, 1);
+}
+
+// --- Opacity track (same mechanism, independent data) ----------------------
+
+// Effective opacity (percent, 0..100) at scene time t.
+// No keys -> the object's static opacity parameter. Hold outside the key
+// range, linear interpolation between keys; with track.loop the key range
+// repeats cyclically over the shared clock. Playback never modifies the base
+// img.opacity value — it is only the fallback when no keys exist.
+export function opacityAtTime(img: PlacedImage, t: number): number {
+  const track = img.opacityTrack;
+  const keys = track?.keys;
+  if (!keys || keys.length === 0) return img.opacity;
+  return sampleTrack(keys, track.loop, t, (k) => k.value);
+}
+
+// Insert or update an opacity key at the given time with the object's
+// currently displayed opacity, so adding a key between existing ones never
+// changes the visual state.
+export function addOpacityKeyframe(
+  track: OpacityTrack,
+  img: PlacedImage,
+  time: number
+): OpacityKey {
+  const value = opacityAtTime(img, time);
+  return upsertKey(
+    track.keys,
+    time,
+    () => ({ id: nextKeyframeId(), time, value }),
+    (existing) => {
+      existing.value = value;
+    }
+  );
+}
+
+export function moveOpacityKeyToTime(
+  track: OpacityTrack,
+  key: OpacityKey,
+  time: number,
+  duration: number
+): void {
+  key.time = Math.min(Math.max(0, time), duration);
+  track.keys.sort((a, b) => a.time - b.time);
+}
+
+export function removeOpacityKeyframe(track: OpacityTrack, keyId: number): void {
   const idx = track.keys.findIndex((k) => k.id === keyId);
   if (idx !== -1) track.keys.splice(idx, 1);
 }
