@@ -5,12 +5,42 @@
 
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
-import { positionAtTime, rotationAtTime, scaleAtTime, opacityAtTime } from "./keyframes";
+import { positionAtTime, rotationAtTime, scaleAtTime, opacityAtTime, cameraCenterAtTime, cameraZoomAtTime } from "./keyframes";
 import type { Corner } from "./images";
-import type { Vec2 } from "./scene";
+import type { Scene, Vec2 } from "./scene";
 import type { Keyframe } from "./keyframes";
 
 export const CORNER_LIST: Corner[] = ["nw", "ne", "sw", "se"];
+
+// --- Camera display geometry (artistic composition) --------------------------
+// Single source of truth for where the camera frame actually is at scene time t.
+// The animated center comes from the scene's camera position track (fallback:
+// the static base frameCenter); the zoom percent scales the frame around its
+// own center (100% = base frame size). These values define the composition
+// only — they never touch the editor view transform (Camera.fit), so workspace
+// navigation cannot change what is inside the frame and vice versa.
+// animate=false (Scene/Camera editing) -> static base parameters.
+
+export function displayFrameCenter(scene: Scene, t: number, animate: boolean): Vec2 {
+  if (!animate) return { x: scene.frameCenter.x, y: scene.frameCenter.y };
+  return cameraCenterAtTime(scene.cameraTrack, scene.frameCenter, t);
+}
+
+// Displayed zoom factor (1 = 100% of the base frame size) at scene time t.
+export function displayCameraZoom(scene: Scene, t: number, animate: boolean): number {
+  if (!animate) return 1;
+  return Math.max(cameraZoomAtTime(scene.cameraZoomTrack, t), 1) / 100;
+}
+
+// Displayed camera frame rectangle in scene coordinates at time t: same center
+// as frameRect(), but shrunk/enlarged by the animated zoom around the center.
+export function displayFrameRect(scene: Scene, t: number, animate: boolean) {
+  const c = displayFrameCenter(scene, t, animate);
+  const z = displayCameraZoom(scene, t, animate);
+  const w = scene.frameWidth * z;
+  const h = scene.frameHeight * z;
+  return { x: c.x - w / 2, y: c.y - h / 2, w, h };
+}
 
 // Top-left corner of the object as displayed at scene time t.
 // animate=false (Scene mode) -> plain img.pos, ignoring keyframes.

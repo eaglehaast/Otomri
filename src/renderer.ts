@@ -5,7 +5,7 @@ import { Scene } from "./scene";
 import { Camera } from "./camera";
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
-import { CORNER_LIST, renderOrigin, displayRect, displayPivot, displayCornerPos, displayRotation, displayScale, displayOpacity } from "./render";
+import { CORNER_LIST, renderOrigin, displayRect, displayPivot, displayCornerPos, displayRotation, displayScale, displayOpacity, displayFrameRect } from "./render";
 
 const HANDLE_SIZE = 9; // screen px: square corner marker side
 export const HANDLE_HIT = 10; // screen px: grab radius around a corner marker
@@ -106,9 +106,11 @@ export function renderScene(
   }
   ctx.restore();
 
-  // Frame rectangle in screen coordinates (Camera mode only)
+  // Frame rectangle in screen coordinates (Camera / Animation modes).
+  // While animating, the displayed rect follows the camera keyframe tracks:
+  // the frame border visibly moves and rescales with the artistic camera.
   if (showFrame && chrome.frameOverlay) {
-    const r = scene.frameRect();
+    const r = displayFrameRect(scene, time, animate);
     const tl = camera.sceneToScreen({ x: r.x, y: r.y });
     const fw = r.w * camera.getScale();
     const fh = r.h * camera.getScale();
@@ -208,7 +210,10 @@ export function hitTestPivot(
 // turned off and everything outside the camera frame clipped away. The frame's
 // aspect ratio is preserved: the canvas is sized to fit the frame inside the
 // given box. No second animation model here — callers pass the shared timeline
-// time and animate flag they already use for the editor view.
+// time and animate flag they already use for the editor view. While animating,
+// the displayed frame rect includes the camera keyframe tracks: the preview
+// window stays fixed at the frame size while its contents pan/zoom according
+// to the animated camera center and zoom.
 export function renderWorkspacePreview(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
@@ -219,7 +224,7 @@ export function renderWorkspacePreview(
   time: number,
   animate: boolean
 ): void {
-  const r = scene.frameRect();
+  const r = displayFrameRect(scene, time, animate);
   // Uniform scale that fits the frame into the box: proportions are preserved.
   const k = Math.min(boxW / r.w, boxH / r.h);
   const w = Math.max(1, Math.floor(r.w * k));
