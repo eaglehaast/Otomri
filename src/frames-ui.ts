@@ -40,6 +40,8 @@ export function createFramesPanel(options: {
   onAddOpacityKeyframe: () => void;
   onSetOpacityKeyValue: (keyId: number, percent: number) => void;
   onRemoveOpacityKeyframe: (keyId: number) => void;
+  // Cyclic playback toggle for each keyframe track (independent durations).
+  onToggleTrackLoop: (track: "position" | "rotation" | "scale" | "opacity") => void;
 }): FramesPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel frames-panel";
@@ -91,6 +93,23 @@ export function createFramesPanel(options: {
   const keysList = document.createElement("ul");
   keysList.className = "layers-list keys-list";
 
+  // Cyclic playback toggle for this track (independent cycle length).
+  const makeTrackLoopRow = (
+    track: "position" | "rotation" | "scale" | "opacity",
+    label: string
+  ): { row: HTMLLabelElement; checkbox: HTMLInputElement } => {
+    const row = document.createElement("label");
+    row.className = "frames-loop track-loop";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    const span = document.createElement("span");
+    span.textContent = label;
+    checkbox.addEventListener("change", () => options.onToggleTrackLoop(track));
+    row.append(checkbox, span);
+    return { row, checkbox };
+  };
+  const positionLoop = makeTrackLoopRow("position", "Loop track");
+
   // --- Rotation keyframes of the selected object --------------------------
   const rotHeading = document.createElement("h3");
   rotHeading.className = "layers-heading";
@@ -108,6 +127,7 @@ export function createFramesPanel(options: {
 
   const rotKeysList = document.createElement("ul");
   rotKeysList.className = "layers-list keys-list";
+  const rotationLoop = makeTrackLoopRow("rotation", "Loop track");
 
   // --- Scale keyframes of the selected object -----------------------------
   const scaleHeading = document.createElement("h3");
@@ -126,6 +146,7 @@ export function createFramesPanel(options: {
 
   const scaleKeysList = document.createElement("ul");
   scaleKeysList.className = "layers-list keys-list";
+  const scaleLoop = makeTrackLoopRow("scale", "Loop track");
 
   // --- Opacity keyframes of the selected object -----------------------------
   const opacityHeading = document.createElement("h3");
@@ -144,13 +165,14 @@ export function createFramesPanel(options: {
 
   const opacityKeysList = document.createElement("ul");
   opacityKeysList.className = "layers-list keys-list";
+  const opacityLoop = makeTrackLoopRow("opacity", "Loop track");
 
   root.append(
     heading, hint, loopRow, addButton, list, info,
-    keysHeading, addKeyButton, keysHint, keysList,
-    rotHeading, addRotKeyButton, rotHint, rotKeysList,
-    scaleHeading, addScaleKeyButton, scaleHint, scaleKeysList,
-    opacityHeading, addOpacityKeyButton, opacityHint, opacityKeysList
+    keysHeading, addKeyButton, positionLoop.row, keysHint, keysList,
+    rotHeading, addRotKeyButton, rotationLoop.row, rotHint, rotKeysList,
+    scaleHeading, addScaleKeyButton, scaleLoop.row, scaleHint, scaleKeysList,
+    opacityHeading, addOpacityKeyButton, opacityLoop.row, opacityHint, opacityKeysList
   );
 
   let selectedKeyId: number | null = null;
@@ -489,6 +511,9 @@ export function createFramesPanel(options: {
     addScaleKeyButton.style.display = editable ? "" : "none";
     opacityHeading.style.display = editable ? "" : "none";
     addOpacityKeyButton.style.display = editable ? "" : "none";
+    for (const l of [positionLoop, rotationLoop, scaleLoop, opacityLoop]) {
+      l.row.style.display = editable ? "" : "none";
+    }
     if (!img) {
       list.innerHTML = "";
       keysList.innerHTML = "";
@@ -503,6 +528,11 @@ export function createFramesPanel(options: {
       return;
     }
     loopCheckbox.checked = img.anim.loop;
+    // Track loop toggles reflect each track's independent cyclic playback flag.
+    positionLoop.checkbox.checked = img.track.loop;
+    rotationLoop.checkbox.checked = img.rotTrack.loop;
+    scaleLoop.checkbox.checked = img.scaleTrack.loop;
+    opacityLoop.checkbox.checked = img.opacityTrack.loop;
     list.innerHTML = "";
     // Top of the list = first frame of the sequence.
     for (let i = 0; i < img.anim.frames.length; i++) {

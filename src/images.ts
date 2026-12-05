@@ -107,15 +107,19 @@ export function duplicateImage(img: PlacedImage): PlacedImage {
     },
     track: {
       keyframes: img.track.keyframes.map((k) => ({ ...k, id: nextKeyframeId() })),
+      loop: img.track.loop,
     },
     rotTrack: {
       keys: img.rotTrack.keys.map((k) => ({ ...k, id: nextKeyframeId() })),
+      loop: img.rotTrack.loop,
     },
     scaleTrack: {
       keys: img.scaleTrack.keys.map((k) => ({ ...k, id: nextKeyframeId() })),
+      loop: img.scaleTrack.loop,
     },
     opacityTrack: {
       keys: img.opacityTrack.keys.map((k) => ({ ...k, id: nextKeyframeId() })),
+      loop: img.opacityTrack.loop,
     },
   };
 }
