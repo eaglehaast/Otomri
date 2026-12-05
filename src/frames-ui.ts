@@ -1,3 +1,4 @@
+import { localize } from "./language";
 // Cutout Animation technique: Frames panel (Animation mode).
 // Lists the frame sequence of the currently selected object: thumbnails,
 // per-frame duration (ms), individual X/Y offsets, reordering by dragging
@@ -80,25 +81,25 @@ export function createFramesPanel(options: {
 
   const heading = document.createElement("h3");
   heading.className = "layers-heading";
-  heading.textContent = "Frames";
+  localize(heading, "textContent", "Frames");
 
   const hint = document.createElement("p");
   hint.className = "frames-hint";
-  hint.textContent = "Select an object in Layers to edit its frames.";
+  localize(hint, "textContent", "Select an object in Layers to edit its frames.");
 
   const loopRow = document.createElement("label");
   loopRow.className = "frames-loop";
   const loopCheckbox = document.createElement("input");
   loopCheckbox.type = "checkbox";
   const loopLabel = document.createElement("span");
-  loopLabel.textContent = "Loop sequence";
+  localize(loopLabel, "textContent", "Loop sequence");
   loopCheckbox.addEventListener("change", () => options.onToggleLoop());
   loopRow.append(loopCheckbox, loopLabel);
 
   const addButton = document.createElement("button");
   addButton.type = "button";
   addButton.className = "frames-add-button";
-  addButton.textContent = "Add Frame";
+  localize(addButton, "textContent", "Add Frame");
   addButton.addEventListener("click", () => options.onAddFrame());
 
   const list = document.createElement("ul");
@@ -110,17 +111,17 @@ export function createFramesPanel(options: {
   // --- Position keyframes of the selected object -------------------------
   const keysHeading = document.createElement("h3");
   keysHeading.className = "layers-heading";
-  keysHeading.textContent = "Position Keyframes";
+  localize(keysHeading, "textContent", "Position Keyframes");
 
   const addKeyButton = document.createElement("button");
   addKeyButton.type = "button";
   addKeyButton.className = "frames-add-button keyframe-add";
-  addKeyButton.textContent = "Add Keyframe";
+  localize(addKeyButton, "textContent", "Add Keyframe");
   addKeyButton.addEventListener("click", () => options.onAddKeyframe());
 
   const keysHint = document.createElement("p");
   keysHint.className = "frames-hint keys-hint";
-  keysHint.textContent = "No keyframes yet. Add one at the current time.";
+  localize(keysHint, "textContent", "No keyframes yet. Add one at the current time.");
 
   const keysList = document.createElement("ul");
   keysList.className = "layers-list keys-list";
@@ -135,7 +136,7 @@ export function createFramesPanel(options: {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     const span = document.createElement("span");
-    span.textContent = label;
+    localize(span, "textContent", label);
     checkbox.addEventListener("change", () => options.onToggleTrackLoop(track));
     row.append(checkbox, span);
     return { row, checkbox };
@@ -148,16 +149,16 @@ export function createFramesPanel(options: {
   // editor workspace navigation is a separate view transform.
   const camHeading = document.createElement("h3");
   camHeading.className = "layers-heading";
-  camHeading.textContent = "Camera Keyframes";
+  localize(camHeading, "textContent", "Camera Keyframes");
 
   const camHint = document.createElement("p");
   camHint.className = "frames-hint keys-hint";
-  camHint.textContent = "Camera animation applies to the scene, not an object.";
+  localize(camHint, "textContent", "Camera animation applies to the scene, not an object.");
 
   const addCamPosKeyButton = document.createElement("button");
   addCamPosKeyButton.type = "button";
   addCamPosKeyButton.className = "frames-add-button keyframe-add";
-  addCamPosKeyButton.textContent = "Add Camera Position Key";
+  localize(addCamPosKeyButton, "textContent", "Add Camera Position Key");
   addCamPosKeyButton.addEventListener("click", () => options.onAddCameraPositionKeyframe());
 
   const camPosKeysList = document.createElement("ul");
@@ -167,7 +168,7 @@ export function createFramesPanel(options: {
   const addCamZoomKeyButton = document.createElement("button");
   addCamZoomKeyButton.type = "button";
   addCamZoomKeyButton.className = "frames-add-button keyframe-add";
-  addCamZoomKeyButton.textContent = "Add Camera Zoom Key";
+  localize(addCamZoomKeyButton, "textContent", "Add Camera Zoom Key");
   addCamZoomKeyButton.addEventListener("click", () => options.onAddCameraZoomKeyframe());
 
   const camZoomKeysList = document.createElement("ul");
@@ -177,17 +178,17 @@ export function createFramesPanel(options: {
   // --- Rotation keyframes of the selected object --------------------------
   const rotHeading = document.createElement("h3");
   rotHeading.className = "layers-heading";
-  rotHeading.textContent = "Rotation Keyframes";
+  localize(rotHeading, "textContent", "Rotation Keyframes");
 
   const addRotKeyButton = document.createElement("button");
   addRotKeyButton.type = "button";
   addRotKeyButton.className = "frames-add-button keyframe-add";
-  addRotKeyButton.textContent = "Add Rotation Key";
+  localize(addRotKeyButton, "textContent", "Add Rotation Key");
   addRotKeyButton.addEventListener("click", () => options.onAddRotationKeyframe());
 
   const rotHint = document.createElement("p");
   rotHint.className = "frames-hint keys-hint";
-  rotHint.textContent = "No rotation keyframes yet. Add one at the current time.";
+  localize(rotHint, "textContent", "No rotation keyframes yet. Add one at the current time.");
 
   const rotKeysList = document.createElement("ul");
   rotKeysList.className = "layers-list keys-list";
@@ -196,17 +197,17 @@ export function createFramesPanel(options: {
   // --- Scale keyframes of the selected object -----------------------------
   const scaleHeading = document.createElement("h3");
   scaleHeading.className = "layers-heading";
-  scaleHeading.textContent = "Scale Keyframes";
+  localize(scaleHeading, "textContent", "Scale Keyframes");
 
   const addScaleKeyButton = document.createElement("button");
   addScaleKeyButton.type = "button";
   addScaleKeyButton.className = "frames-add-button keyframe-add";
-  addScaleKeyButton.textContent = "Add Scale Key";
+  localize(addScaleKeyButton, "textContent", "Add Scale Key");
   addScaleKeyButton.addEventListener("click", () => options.onAddScaleKeyframe());
 
   const scaleHint = document.createElement("p");
   scaleHint.className = "frames-hint keys-hint";
-  scaleHint.textContent = "No scale keyframes yet. Add one at the current time.";
+  localize(scaleHint, "textContent", "No scale keyframes yet. Add one at the current time.");
 
   const scaleKeysList = document.createElement("ul");
   scaleKeysList.className = "layers-list keys-list";
@@ -215,17 +216,17 @@ export function createFramesPanel(options: {
   // --- Opacity keyframes of the selected object -----------------------------
   const opacityHeading = document.createElement("h3");
   opacityHeading.className = "layers-heading";
-  opacityHeading.textContent = "Opacity Keyframes";
+  localize(opacityHeading, "textContent", "Opacity Keyframes");
 
   const addOpacityKeyButton = document.createElement("button");
   addOpacityKeyButton.type = "button";
   addOpacityKeyButton.className = "frames-add-button keyframe-add";
-  addOpacityKeyButton.textContent = "Add Opacity Key";
+  localize(addOpacityKeyButton, "textContent", "Add Opacity Key");
   addOpacityKeyButton.addEventListener("click", () => options.onAddOpacityKeyframe());
 
   const opacityHint = document.createElement("p");
   opacityHint.className = "frames-hint keys-hint";
-  opacityHint.textContent = "No opacity keyframes yet. Add one at the current time.";
+  localize(opacityHint, "textContent", "No opacity keyframes yet. Add one at the current time.");
 
   const opacityKeysList = document.createElement("ul");
   opacityKeysList.className = "layers-list keys-list";
@@ -254,7 +255,7 @@ export function createFramesPanel(options: {
 
     const num = document.createElement("span");
     num.className = "frame-num";
-    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+    localize(num, "textContent", "{0}s", parseFloat(key.time.toFixed(2)));
 
     const makeCoordInput = (axis: "x" | "y"): HTMLInputElement => {
       const input = document.createElement("input");
@@ -262,7 +263,7 @@ export function createFramesPanel(options: {
       input.className = "frame-offset";
       input.step = "10";
       input.value = String(Math.round(axis === "x" ? key.x : key.y));
-      input.title = `Camera center ${axis.toUpperCase()} (scene units)`;
+      localize(input, "title", "Camera center {0} (scene units)", axis.toUpperCase());
       input.addEventListener("change", () => {
         const v = parseFloat(input.value);
         if (!Number.isFinite(v)) {
@@ -292,7 +293,7 @@ export function createFramesPanel(options: {
     removeButton.type = "button";
     removeButton.className = "frame-remove";
     removeButton.textContent = "\u00d7";
-    removeButton.title = "Remove camera keyframe";
+    localize(removeButton, "title", "Remove camera keyframe");
     removeButton.addEventListener("click", () => options.onRemoveCameraPositionKeyframe(key.id));
 
     li.addEventListener("click", (e) => {
@@ -312,7 +313,7 @@ export function createFramesPanel(options: {
 
     const num = document.createElement("span");
     num.className = "frame-num";
-    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+    localize(num, "textContent", "{0}s", parseFloat(key.time.toFixed(2)));
 
     const pctWrap = document.createElement("label");
     pctWrap.className = "frame-field";
@@ -324,7 +325,7 @@ export function createFramesPanel(options: {
     pctInput.step = "5";
     pctInput.min = "1";
     pctInput.value = String(Math.round(key.value * 100) / 100);
-    pctInput.title = "Camera zoom at this keyframe (% of base fit)";
+    localize(pctInput, "title", "Camera zoom at this keyframe (% of base fit)");
     pctInput.addEventListener("change", () => {
       const v = parseFloat(pctInput.value);
       if (!Number.isFinite(v) || v <= 0) {
@@ -339,7 +340,7 @@ export function createFramesPanel(options: {
     removeButton.type = "button";
     removeButton.className = "frame-remove";
     removeButton.textContent = "\u00d7";
-    removeButton.title = "Remove camera zoom keyframe";
+    localize(removeButton, "title", "Remove camera zoom keyframe");
     removeButton.addEventListener("click", () => options.onRemoveCameraZoomKeyframe(key.id));
 
     li.append(num, pctWrap, removeButton);
@@ -354,7 +355,7 @@ export function createFramesPanel(options: {
 
     const num = document.createElement("span");
     num.className = "frame-num";
-    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+    localize(num, "textContent", "{0}s", parseFloat(key.time.toFixed(2)));
 
     const makeCoordInput = (axis: "x" | "y"): HTMLInputElement => {
       const input = document.createElement("input");
@@ -362,7 +363,7 @@ export function createFramesPanel(options: {
       input.className = "frame-offset";
       input.step = "10";
       input.value = String(Math.round(axis === "x" ? key.x : key.y));
-      input.title = `Keyframe ${axis.toUpperCase()} (scene units)`;
+      localize(input, "title", "Keyframe {0} (scene units)", axis.toUpperCase());
       input.addEventListener("change", () => {
         const v = parseFloat(input.value);
         if (!Number.isFinite(v)) {
@@ -392,7 +393,7 @@ export function createFramesPanel(options: {
     removeButton.type = "button";
     removeButton.className = "frame-remove";
     removeButton.textContent = "\u00d7";
-    removeButton.title = "Remove keyframe";
+    localize(removeButton, "title", "Remove keyframe");
     removeButton.addEventListener("click", () => options.onRemoveKeyframe(key.id));
 
     li.addEventListener("click", (e) => {
@@ -411,7 +412,7 @@ export function createFramesPanel(options: {
 
     const num = document.createElement("span");
     num.className = "frame-num";
-    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+    localize(num, "textContent", "{0}s", parseFloat(key.time.toFixed(2)));
 
     const angleWrap = document.createElement("label");
     angleWrap.className = "frame-field";
@@ -422,7 +423,7 @@ export function createFramesPanel(options: {
     angleInput.className = "frame-offset";
     angleInput.step = "1";
     angleInput.value = String(Math.round(key.value * 100) / 100);
-    angleInput.title = "Rotation angle at this keyframe (degrees)";
+    localize(angleInput, "title", "Rotation angle at this keyframe (degrees)");
     angleInput.addEventListener("change", () => {
       const v = parseFloat(angleInput.value);
       if (!Number.isFinite(v)) {
@@ -437,7 +438,7 @@ export function createFramesPanel(options: {
     removeButton.type = "button";
     removeButton.className = "frame-remove";
     removeButton.textContent = "\u00d7";
-    removeButton.title = "Remove rotation keyframe";
+    localize(removeButton, "title", "Remove rotation keyframe");
     removeButton.addEventListener("click", () => options.onRemoveRotationKeyframe(key.id));
 
     li.append(num, angleWrap, removeButton);
@@ -450,7 +451,7 @@ export function createFramesPanel(options: {
 
     const num = document.createElement("span");
     num.className = "frame-num";
-    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+    localize(num, "textContent", "{0}s", parseFloat(key.time.toFixed(2)));
 
     const pctWrap = document.createElement("label");
     pctWrap.className = "frame-field";
@@ -462,7 +463,7 @@ export function createFramesPanel(options: {
     pctInput.step = "5";
     pctInput.min = "1";
     pctInput.value = String(Math.round(key.value * 100) / 100);
-    pctInput.title = "Scale at this keyframe (% of base size)";
+    localize(pctInput, "title", "Scale at this keyframe (% of base size)");
     pctInput.addEventListener("change", () => {
       const v = parseFloat(pctInput.value);
       if (!Number.isFinite(v) || v <= 0) {
@@ -477,7 +478,7 @@ export function createFramesPanel(options: {
     removeButton.type = "button";
     removeButton.className = "frame-remove";
     removeButton.textContent = "\u00d7";
-    removeButton.title = "Remove scale keyframe";
+    localize(removeButton, "title", "Remove scale keyframe");
     removeButton.addEventListener("click", () => options.onRemoveScaleKeyframe(key.id));
 
     li.append(num, pctWrap, removeButton);
@@ -490,7 +491,7 @@ export function createFramesPanel(options: {
 
     const num = document.createElement("span");
     num.className = "frame-num";
-    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+    localize(num, "textContent", "{0}s", parseFloat(key.time.toFixed(2)));
 
     const pctWrap = document.createElement("label");
     pctWrap.className = "frame-field";
@@ -503,7 +504,7 @@ export function createFramesPanel(options: {
     pctInput.min = "0";
     pctInput.max = "100";
     pctInput.value = String(Math.round(key.value * 100) / 100);
-    pctInput.title = "Opacity at this keyframe (0..100 percent)";
+    localize(pctInput, "title", "Opacity at this keyframe (0..100 percent)");
     pctInput.addEventListener("change", () => {
       const v = parseFloat(pctInput.value);
       if (!Number.isFinite(v) || v < 0 || v > 100) {
@@ -518,7 +519,7 @@ export function createFramesPanel(options: {
     removeButton.type = "button";
     removeButton.className = "frame-remove";
     removeButton.textContent = "\u00d7";
-    removeButton.title = "Remove opacity keyframe";
+    localize(removeButton, "title", "Remove opacity keyframe");
     removeButton.addEventListener("click", () => options.onRemoveOpacityKeyframe(key.id));
 
     li.append(num, pctWrap, removeButton);
@@ -568,7 +569,7 @@ export function createFramesPanel(options: {
     durInput.min = "1";
     durInput.step = "10";
     durInput.value = String(frame.durationMs);
-    durInput.title = "Duration (ms)";
+    localize(durInput, "title", "Duration (ms)");
     durInput.addEventListener("change", () => {
       const v = parseInt(durInput.value, 10);
       if (!Number.isFinite(v) || v <= 0) {
@@ -578,7 +579,7 @@ export function createFramesPanel(options: {
       options.onSetDuration(index, v);
     });
     const durUnit = document.createElement("span");
-    durUnit.textContent = "ms";
+    localize(durUnit, "textContent", "ms");
     durWrap.append(durInput, durUnit);
 
     const makeAxisInput = (axis: "x" | "y"): HTMLInputElement => {
@@ -587,7 +588,7 @@ export function createFramesPanel(options: {
       input.className = "frame-offset";
       input.step = "10";
       input.value = String(axis === "x" ? frame.offsetX : frame.offsetY);
-      input.title = `Offset ${axis.toUpperCase()} (scene units)`;
+      localize(input, "title", "Offset {0} (scene units)", axis.toUpperCase());
       input.addEventListener("change", () => {
         const v = parseFloat(input.value);
         if (!Number.isFinite(v)) {
@@ -618,7 +619,7 @@ export function createFramesPanel(options: {
     removeButton.type = "button";
     removeButton.className = "frame-remove";
     removeButton.textContent = "\u00d7";
-    removeButton.title = "Remove frame";
+    localize(removeButton, "title", "Remove frame");
     removeButton.disabled = seq.frames.length <= 1;
     removeButton.addEventListener("click", () => options.onRemove(index));
 
@@ -708,9 +709,9 @@ export function createFramesPanel(options: {
     for (let i = 0; i < img.anim.frames.length; i++) {
       list.append(buildRow(img.anim, i));
     }
-    info.textContent = `${img.anim.frames.length} frame(s) · ${sequenceDurationMs(
+    localize(info, "textContent", "{0} frame(s) · {1} ms cycle", img.anim.frames.length, sequenceDurationMs(
       img.anim
-    )} ms cycle`;
+    ));
 
     // Keyframe rows (sorted by time, as stored in the track).
     if (selectedKeyId !== null && !img.track.keyframes.some((k) => k.id === selectedKeyId)) {

@@ -1,3 +1,4 @@
+import { localize } from "./language";
 // Cutout Animation technique: Layers panel.
 // Lists placed images (top of the list = frontmost), allows selection and
 // reordering by dragging rows. Keeps itself in sync with the scene state via
@@ -22,7 +23,7 @@ export function createLayersPanel(options: {
 
   const heading = document.createElement("h3");
   heading.className = "layers-heading";
-  heading.textContent = "Layers";
+  localize(heading, "textContent", "Layers");
 
   const list = document.createElement("ul");
   list.className = "layers-list";
@@ -33,20 +34,20 @@ export function createLayersPanel(options: {
 
   const rotLabel = document.createElement("label");
   rotLabel.className = "prop-label";
-  rotLabel.textContent = "Rotation";
+  localize(rotLabel, "textContent", "Rotation");
 
   const rotInput = document.createElement("input");
   rotInput.type = "number";
   rotInput.className = "rotation-input";
   rotInput.step = "1";
-  rotInput.title = "Rotation angle in degrees";
+  localize(rotInput, "title", "Rotation angle in degrees");
   rotInput.disabled = true;
 
   const resetRot = document.createElement("button");
   resetRot.type = "button";
   resetRot.className = "rotation-reset";
   resetRot.textContent = "0°";
-  resetRot.title = "Reset rotation";
+  localize(resetRot, "title", "Reset rotation");
   resetRot.disabled = true;
 
   rotInput.addEventListener("change", () => {
@@ -62,7 +63,7 @@ export function createLayersPanel(options: {
   // in Animation mode the opacity track overrides it while animating.
   const opLabel = document.createElement("label");
   opLabel.className = "prop-label";
-  opLabel.textContent = "Opacity";
+  localize(opLabel, "textContent", "Opacity");
 
   const opInput = document.createElement("input");
   opInput.type = "number";
@@ -70,14 +71,14 @@ export function createLayersPanel(options: {
   opInput.min = "0";
   opInput.max = "100";
   opInput.step = "1";
-  opInput.title = "Opacity in percent (0..100)";
+  localize(opInput, "title", "Opacity in percent (0..100)");
   opInput.disabled = true;
 
   const resetOp = document.createElement("button");
   resetOp.type = "button";
   resetOp.className = "rotation-reset";
   resetOp.textContent = "100%";
-  resetOp.title = "Reset opacity to 100%";
+  localize(resetOp, "title", "Reset opacity to 100%");
   resetOp.disabled = true;
 
   const clampPercent = (v: number): number => Math.min(Math.max(v, 0), 100);

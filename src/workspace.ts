@@ -1,3 +1,4 @@
+import { localize, translate, createLanguageSwitcher } from "./language";
 import { Scene } from "./scene";
 import { Camera } from "./camera";
 import { renderScene, hitTestHandle, hitTestPivot } from "./renderer";
@@ -56,17 +57,17 @@ export function renderWorkspace(
   const backButton = document.createElement("button");
   backButton.className = "back-button";
   backButton.type = "button";
-  backButton.textContent = "\u2190 Main Menu";
+  localize(backButton, "textContent", "← Main Menu");
   backButton.addEventListener("click", onBackToMenu);
 
   const title = document.createElement("h2");
   title.className = "workspace-title";
-  title.textContent = technique;
+  localize(title, "textContent", technique);
 
   const addImageButton = document.createElement("button");
   addImageButton.className = "add-image-button";
   addImageButton.type = "button";
-  addImageButton.textContent = "Add Image";
+  localize(addImageButton, "textContent", "Add Image");
 
   const fileInput = document.createElement("input");
   fileInput.type = "file";
@@ -121,7 +122,7 @@ export function renderWorkspace(
   const duplicateButton = document.createElement("button");
   duplicateButton.className = "duplicate-button";
   duplicateButton.type = "button";
-  duplicateButton.textContent = "Duplicate";
+  localize(duplicateButton, "textContent", "Duplicate");
   duplicateButton.disabled = true;
 
   // Save Project: downloads the whole document as one self-contained JSON file
@@ -130,7 +131,7 @@ export function renderWorkspace(
   const saveProjectButton = document.createElement("button");
   saveProjectButton.className = "save-project-button";
   saveProjectButton.type = "button";
-  saveProjectButton.textContent = "Save Project";
+  localize(saveProjectButton, "textContent", "Save Project");
 
   // Load Project: picks a saved .json file and restores the whole document.
   // Parsing/validation happens in ./project; the current composition is only
@@ -138,7 +139,7 @@ export function renderWorkspace(
   const loadProjectButton = document.createElement("button");
   loadProjectButton.className = "save-project-button";
   loadProjectButton.type = "button";
-  loadProjectButton.textContent = "Load Project";
+  localize(loadProjectButton, "textContent", "Load Project");
 
   // Preview: opens a clean, frame-clipped view of the composition with
   // playback (see ./preview). It reuses the same Scene / Camera / Timeline /
@@ -147,7 +148,7 @@ export function renderWorkspace(
   const previewButton = document.createElement("button");
   previewButton.className = "preview-button";
   previewButton.type = "button";
-  previewButton.textContent = "Preview";
+  localize(previewButton, "textContent", "Preview");
 
   const projectFileInput = document.createElement("input");
   projectFileInput.type = "file";
@@ -158,22 +159,22 @@ export function renderWorkspace(
   const modeGroup = document.createElement("div");
   modeGroup.className = "mode-switch";
   modeGroup.setAttribute("role", "group");
-  modeGroup.setAttribute("aria-label", "Workspace mode");
+  localize(modeGroup, "aria-label", "Workspace mode");
 
   const sceneModeButton = document.createElement("button");
   sceneModeButton.type = "button";
   sceneModeButton.className = "mode-button";
-  sceneModeButton.textContent = "Scene";
+  localize(sceneModeButton, "textContent", "Scene");
 
   const cameraModeButton = document.createElement("button");
   cameraModeButton.type = "button";
   cameraModeButton.className = "mode-button";
-  cameraModeButton.textContent = "Camera";
+  localize(cameraModeButton, "textContent", "Camera");
 
   const animationModeButton = document.createElement("button");
   animationModeButton.type = "button";
   animationModeButton.className = "mode-button";
-  animationModeButton.textContent = "Animation";
+  localize(animationModeButton, "textContent", "Animation");
 
   modeGroup.append(sceneModeButton, cameraModeButton, animationModeButton);
 
@@ -186,6 +187,7 @@ export function renderWorkspace(
     saveProjectButton,
     loadProjectButton,
     previewButton,
+    createLanguageSwitcher(),
     projectFileInput,
     fileInput
   );
@@ -609,7 +611,7 @@ export function renderWorkspace(
       requestDraw();
     } catch (err) {
       // Any error leaves the current composition untouched.
-      window.alert(`Could not load project: ${(err as Error).message}`);
+      window.alert(translate("Could not load project: {0}", (err as Error).message));
     }
   });
 
@@ -994,7 +996,7 @@ export function renderWorkspace(
       if (key.id === selectedKeyId) marker.classList.add("selected");
       marker.dataset.keyId = String(key.id);
       marker.style.left = `${(key.time / timeline.duration) * 100}%`;
-      marker.title = `Keyframe at ${parseFloat(key.time.toFixed(2))}s`;
+      localize(marker, "title", "Keyframe at {0}s", parseFloat(key.time.toFixed(2)));
       timelineTrackEl.append(marker);
     }
     // Rotation keys: same marker mechanism, independent track, distinct look.
@@ -1004,7 +1006,7 @@ export function renderWorkspace(
       marker.dataset.keyId = String(key.id);
       marker.dataset.track = "rotation";
       marker.style.left = `${(key.time / timeline.duration) * 100}%`;
-      marker.title = `Rotation ${key.value}\u00b0 at ${parseFloat(key.time.toFixed(2))}s`;
+      localize(marker, "title", "Rotation {0}° at {1}s", key.value, parseFloat(key.time.toFixed(2)));
       timelineTrackEl.append(marker);
     }
     // Scale keys: same mechanism again, third distinct look.
@@ -1014,7 +1016,7 @@ export function renderWorkspace(
       marker.dataset.keyId = String(key.id);
       marker.dataset.track = "scale";
       marker.style.left = `${(key.time / timeline.duration) * 100}%`;
-      marker.title = `Scale ${key.value}% at ${parseFloat(key.time.toFixed(2))}s`;
+      localize(marker, "title", "Scale {0}% at {1}s", key.value, parseFloat(key.time.toFixed(2)));
       timelineTrackEl.append(marker);
     }
     // Opacity keys: same marker mechanism, fourth independent track.
@@ -1024,7 +1026,7 @@ export function renderWorkspace(
       marker.dataset.keyId = String(key.id);
       marker.dataset.track = "opacity";
       marker.style.left = `${(key.time / timeline.duration) * 100}%`;
-      marker.title = `Opacity ${key.value}% at ${parseFloat(key.time.toFixed(2))}s`;
+      localize(marker, "title", "Opacity {0}% at {1}s", key.value, parseFloat(key.time.toFixed(2)));
       timelineTrackEl.append(marker);
     }
   };

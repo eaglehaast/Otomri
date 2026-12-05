@@ -1,3 +1,4 @@
+import { localize } from "./language";
 // Timeline UI strip (bottom of the workspace in Animation mode).
 // Pure view over the independent Timeline model; no scene logic here.
 
@@ -41,25 +42,25 @@ export function createTimelineUI(
   const playButton = document.createElement("button");
   playButton.type = "button";
   playButton.className = "timeline-button";
-  playButton.textContent = "Play";
+  localize(playButton, "textContent", "Play");
   playButton.addEventListener("click", () => timeline.play());
 
   const pauseButton = document.createElement("button");
   pauseButton.type = "button";
   pauseButton.className = "timeline-button";
-  pauseButton.textContent = "Pause";
+  localize(pauseButton, "textContent", "Pause");
   pauseButton.addEventListener("click", () => timeline.pause());
 
   const stopButton = document.createElement("button");
   stopButton.type = "button";
   stopButton.className = "timeline-button";
-  stopButton.textContent = "Stop";
+  localize(stopButton, "textContent", "Stop");
   stopButton.addEventListener("click", () => timeline.stop());
 
   const loopButton = document.createElement("button");
   loopButton.type = "button";
   loopButton.className = "timeline-button toggle";
-  loopButton.textContent = "Loop";
+  localize(loopButton, "textContent", "Loop");
   loopButton.setAttribute("aria-pressed", "false");
   loopButton.addEventListener("click", () => timeline.setLoop(!timeline.loop));
 
@@ -69,7 +70,7 @@ export function createTimelineUI(
   const durationWrap = document.createElement("label");
   durationWrap.className = "timeline-duration";
   const durationLabel = document.createElement("span");
-  durationLabel.textContent = "Duration";
+  localize(durationLabel, "textContent", "Duration");
   const durationInput = document.createElement("input");
   durationInput.type = "number";
   durationInput.min = "0.5";

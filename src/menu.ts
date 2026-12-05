@@ -1,3 +1,4 @@
+import { localize, createLanguageSwitcher } from "./language";
 export type TechniqueId = "cutout-animation";
 
 export interface Technique {
@@ -21,7 +22,7 @@ export function renderMainMenu(
 
   const heading = document.createElement("h2");
   heading.className = "heading";
-  heading.textContent = "Animation techniques";
+  localize(heading, "textContent", "Animation techniques");
 
   const list = document.createElement("div");
   list.className = "techniques";
@@ -30,11 +31,11 @@ export function renderMainMenu(
     const button = document.createElement("button");
     button.className = "technique-button";
     button.type = "button";
-    button.textContent = technique.label;
+    localize(button, "textContent", technique.label);
     button.addEventListener("click", () => onOpenTechnique(technique.label));
     list.append(button);
   }
 
-  root.append(title, heading, list);
+  root.append(createLanguageSwitcher(), title, heading, list);
   return root;
 }

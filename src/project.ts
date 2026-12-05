@@ -1,3 +1,4 @@
+import { translate } from "./language";
 // Project persistence: save and load of the full document as a single
 // self-contained JSON file.
 // Saves:
@@ -275,7 +276,7 @@ export interface LoadedProject {
 }
 
 function fail(message: string): never {
-  throw new ProjectLoadError(message);
+  throw new ProjectLoadError(translate(message));
 }
 
 function asObject(value: unknown, what: string): Record<string, unknown> {

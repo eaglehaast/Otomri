@@ -1,3 +1,4 @@
+import { localize } from "./language";
 // Clean animation preview (Preview mode) — a modal overlay over the workspace.
 // It is a pure view: no second scene model, no second animation mechanism.
 // The caller supplies the shared Scene / Camera / Timeline / placed images and
@@ -37,12 +38,12 @@ export function openFramePreview(options: PreviewOptions): PreviewHandle {
 
   const label = document.createElement("span");
   label.className = "preview-label";
-  label.textContent = "Preview";
+  localize(label, "textContent", "Preview");
 
   const closeButton = document.createElement("button");
   closeButton.type = "button";
   closeButton.className = "preview-close-button";
-  closeButton.textContent = "Exit Preview";
+  localize(closeButton, "textContent", "Exit Preview");
 
   bar.append(label, closeButton);
 
