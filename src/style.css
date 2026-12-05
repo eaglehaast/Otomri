@@ -581,6 +581,35 @@ body {
   background: #cbb0ff;
 }
 
+/* Scale keyframe markers: square, distinct color */
+.key-marker.scale {
+  background: #7fd6a4;
+  border-radius: 2px;
+  transform: none;
+  margin-left: -6px;
+  width: 12px;
+  height: 12px;
+}
+
+.key-marker.scale:hover {
+  background: #a5e8c1;
+}
+
+/* Opacity keyframe markers: same mechanism, hollow circle + distinct color */
+.key-marker.opacity {
+  background: transparent;
+  border: 2px solid #8fd8e8;
+  border-radius: 50%;
+  transform: none;
+  margin-left: -6px;
+  width: 12px;
+  height: 12px;
+}
+
+.key-marker.opacity:hover {
+  background: rgba(143, 216, 232, 0.3);
+}
+
 /* Keyframe overlay in Animation mode (canvas coordinates) */
 .key-overlay {
   position: absolute;

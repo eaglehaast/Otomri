@@ -400,6 +400,19 @@ export function renderWorkspace(
       syncUi();
       requestDraw();
     },
+    // Cyclic playback toggle per keyframe track. Each track keeps its own
+    // independent loop flag and cycle length (first..last key over the shared
+    // scene clock); toggling one never affects the others or base parameters.
+    onToggleTrackLoop: (track) => {
+      const img = selectedImage();
+      if (!img) return;
+      if (track === "position") img.track.loop = !img.track.loop;
+      else if (track === "rotation") img.rotTrack.loop = !img.rotTrack.loop;
+      else if (track === "scale") img.scaleTrack.loop = !img.scaleTrack.loop;
+      else img.opacityTrack.loop = !img.opacityTrack.loop;
+      syncUi();
+      requestDraw();
+    },
   });
 
   sidePanels.append(layersPanel.element, framesPanel.element);
@@ -740,13 +753,19 @@ export function renderWorkspace(
     timeline.seek(timelineTimeFromX(e.clientX));
     if (marker) {
       const id = Number(marker.dataset.keyId);
-      const track = (marker.dataset.track ?? "position") as "position" | "rotation" | "scale";
+      const track = (marker.dataset.track ?? "position") as
+        | "position"
+        | "rotation"
+        | "scale"
+        | "opacity";
       const key =
         track === "rotation"
           ? img.rotTrack.keys.find((k) => k.id === id)
           : track === "scale"
             ? img.scaleTrack.keys.find((k) => k.id === id)
-            : img.track.keyframes.find((k) => k.id === id);
+            : track === "opacity"
+              ? img.opacityTrack.keys.find((k) => k.id === id)
+              : img.track.keyframes.find((k) => k.id === id);
       if (key) {
         draggedTimelineKey = key;
         draggingTrack = track;
@@ -765,6 +784,8 @@ export function renderWorkspace(
       moveRotationKeyToTime(img.rotTrack, draggedTimelineKey as RotationKey, t, timeline.duration);
     } else if (draggingTrack === "scale") {
       moveScaleKeyToTime(img.scaleTrack, draggedTimelineKey as ScaleKey, t, timeline.duration);
+    } else if (draggingTrack === "opacity") {
+      moveOpacityKeyToTime(img.opacityTrack, draggedTimelineKey as OpacityKey, t, timeline.duration);
     } else {
       moveKeyframeToTime(img.track, draggedTimelineKey as Keyframe, t, timeline.duration);
     }
@@ -831,6 +852,16 @@ export function renderWorkspace(
       marker.dataset.track = "scale";
       marker.style.left = `${(key.time / timeline.duration) * 100}%`;
       marker.title = `Scale ${key.value}% at ${parseFloat(key.time.toFixed(2))}s`;
+      timelineTrackEl.append(marker);
+    }
+    // Opacity keys: same marker mechanism, fourth independent track.
+    for (const key of img.opacityTrack.keys) {
+      const marker = document.createElement("div");
+      marker.className = "key-marker opacity";
+      marker.dataset.keyId = String(key.id);
+      marker.dataset.track = "opacity";
+      marker.style.left = `${(key.time / timeline.duration) * 100}%`;
+      marker.title = `Opacity ${key.value}% at ${parseFloat(key.time.toFixed(2))}s`;
       timelineTrackEl.append(marker);
     }
   };
