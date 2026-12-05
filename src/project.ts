@@ -1,5 +1,6 @@
-// Project persistence (save only — loading is a separate task).
-// Serializes the full document state into a single self-contained JSON file:
+// Project persistence: save and load of the full document as a single
+// self-contained JSON file.
+// Saves:
 // scene sizes + camera, animation duration, objects with their layer order and
 // original parameters, all images/sequences embedded as data URLs (deduplicated),
 // keyframes of every track and per-track loop settings.
@@ -9,12 +10,22 @@
 //    playback position / playing flag);
 //  - values computed during playback (displayed coordinates, sampled track
 //    values) — only base parameters and stored keyframe data are written.
-// No libraries are used; image bytes are read via canvas.toDataURL.
+// Loading validates the version and structure first and rebuilds the very same
+// structures (PlacedImage / FrameSequence / tracks) — no parallel scene model.
+// The current composition is replaced only after every piece decoded
+// successfully; on any error the caller keeps the untouched previous state.
+// No libraries are used; image bytes are read via canvas.toDataURL and restored
+// via HTMLImageElement decoding of the embedded data URLs.
 
 import type { PlacedImage, ImageSource } from "./images";
-import type { Scene } from "./scene";
+import { reserveImageId, makeImageSource } from "./images";
+import { Scene } from "./scene";
 import type { Camera } from "./camera";
 import type { Timeline } from "./timeline";
+import type { AnimFrame, FrameSequence } from "./frames";
+import { nextFrameId } from "./frames";
+import type { Keyframe, RotationKey, ScaleKey, OpacityKey } from "./keyframes";
+import { nextKeyframeId } from "./keyframes";
 
 export const PROJECT_FORMAT_VERSION = 1;
 
@@ -231,4 +242,218 @@ export function downloadProject(state: ProjectState, fileName = "otomri-project"
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+// --- Loading -----------------------------------------------------------------
+// The document is fully validated and every embedded image decoded BEFORE the
+// current composition is touched. Any problem throws a ProjectLoadError with a
+// human-readable message; the caller then leaves the existing scene intact.
+
+export class ProjectLoadError extends Error {}
+
+export interface LoadedProject {
+  scene: Scene;
+  cameraZoom: number; // applied by the caller via camera.fit + zoom restore
+  duration: number;
+  images: PlacedImage[]; // in layer order (bottom -> top)
+}
+
+function fail(message: string): never {
+  throw new ProjectLoadError(message);
+}
+
+function asObject(value: unknown, what: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    fail(`${what} has an unexpected shape (object expected).`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function asNumber(value: unknown, what: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    fail(`${what} must be a finite number.`);
+  }
+  return value;
+}
+
+function asBoolean(value: unknown, what: string): boolean {
+  if (typeof value !== "boolean") fail(`${what} must be true or false.`);
+  return value;
+}
+
+function asArray(value: unknown, what: string): unknown[] {
+  if (!Array.isArray(value)) fail(`${what} must be an array.`);
+  return value;
+}
+
+function decodeImageElement(dataUrl: string, name: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Could not decode image "${name}".`));
+    img.src = dataUrl;
+  });
+}
+
+// Validate + rebuild one track of position keys.
+function parsePositionTrack(raw: unknown, what: string) {
+  const obj = asObject(raw, what);
+  const keys = asArray(obj.keys, `${what}.keys`).map((rk, i) => {
+    const o = asObject(rk, `${what}.keys[${i}]`);
+    return {
+      id: nextKeyframeId(),
+      time: asNumber(o.time, `${what}.keys[${i}].time`),
+      x: asNumber(o.x, `${what}.keys[${i}].x`),
+      y: asNumber(o.y, `${what}.keys[${i}].y`),
+    } satisfies Keyframe;
+  });
+  keys.sort((a, b) => a.time - b.time);
+  return { keyframes: keys, loop: asBoolean(obj.loop, `${what}.loop`) };
+}
+
+// Validate + rebuild one track of scalar keys (rotation / scale / opacity).
+function parseValueTrack(raw: unknown, what: string) {
+  const obj = asObject(raw, what);
+  const keys = asArray(obj.keys, `${what}.keys`).map((rk, i) => {
+    const o = asObject(rk, `${what}.keys[${i}]`);
+    return {
+      id: nextKeyframeId(),
+      time: asNumber(o.time, `${what}.keys[${i}].time`),
+      value: asNumber(o.value, `${what}.keys[${i}].value`),
+    } satisfies RotationKey & ScaleKey & OpacityKey;
+  });
+  keys.sort((a, b) => a.time - b.time);
+  return { keys, loop: asBoolean(obj.loop, `${what}.loop`) };
+}
+
+// Parse the JSON text into a full application state. Pure: nothing of the
+// current composition is modified — the returned objects are brand new.
+export async function deserializeProject(json: string): Promise<LoadedProject> {
+  let root: unknown;
+  try {
+    root = JSON.parse(json);
+  } catch {
+    fail("The file is not valid JSON.");
+  }
+  const doc = asObject(root, "Project document");
+
+  const version = asNumber(doc.version, "Project version");
+  if (version !== PROJECT_FORMAT_VERSION) {
+    fail(
+      `Unsupported project format version ${version} (this build reads version ${PROJECT_FORMAT_VERSION}).`
+    );
+  }
+
+  // Sizes & animation duration.
+  const sizes = asObject(doc.sizes, "sizes");
+  const sceneWidth = asNumber(sizes.sceneWidth, "sizes.sceneWidth");
+  const sceneHeight = asNumber(sizes.sceneHeight, "sizes.sceneHeight");
+  const frameWidth = asNumber(sizes.frameWidth, "sizes.frameWidth");
+  const frameHeight = asNumber(sizes.frameHeight, "sizes.frameHeight");
+  const frameCenter = asObject(sizes.frameCenter, "sizes.frameCenter");
+  if (sceneWidth <= 0 || sceneHeight <= 0 || frameWidth <= 0 || frameHeight <= 0) {
+    fail("Scene and frame sizes must be positive.");
+  }
+  const cameraObj = asObject(doc.camera, "camera");
+  const cameraZoom = asNumber(cameraObj.zoom, "camera.zoom");
+  if (cameraZoom <= 0) fail("Camera zoom must be positive.");
+  const duration = asNumber(doc.duration, "duration");
+  if (duration <= 0) fail("Animation duration must be positive.");
+
+  // Assets: decode every embedded image first — a broken payload aborts the
+  // whole load before any state is replaced.
+  const rawAssets = asArray(doc.assets, "assets");
+  const sources = new Map<number, ImageSource>();
+  for (let i = 0; i < rawAssets.length; i++) {
+    const ra = asObject(rawAssets[i], `assets[${i}]`);
+    const id = asNumber(ra.id, `assets[${i}].id`);
+    const name = typeof ra.name === "string" ? ra.name : `image-${id}`;
+    const data = ra.data;
+    if (typeof data !== "string" || !data.startsWith("data:image/")) {
+      fail(`Asset "${name}" does not contain an embedded image.`);
+    }
+    let element: HTMLImageElement;
+    try {
+      element = await decodeImageElement(data, name);
+    } catch (err) {
+      fail((err as Error).message);
+    }
+    sources.set(id, makeImageSource(element, name));
+  }
+
+  // Objects in saved (layer) order, rebuilt as plain PlacedImage structures.
+  const rawObjects = asArray(doc.objects, "objects");
+  const images: PlacedImage[] = [];
+  for (let i = 0; i < rawObjects.length; i++) {
+    const ro = asObject(rawObjects[i], `objects[${i}]`);
+    const what = `objects[${i}]`;
+    const id = asNumber(ro.id, `${what}.id`);
+    reserveImageId(id);
+
+    const pos = asObject(ro.pos, `${what}.pos`);
+    const pivot = asObject(ro.pivot, `${what}.pivot`);
+    const width = asNumber(ro.width, `${what}.width`);
+    const height = asNumber(ro.height, `${what}.height`);
+    if (width <= 0 || height <= 0) fail(`${what}: object size must be positive.`);
+
+    const seqObj = asObject(ro.sequence, `${what}.sequence`);
+    const rawFrames = asArray(seqObj.frames, `${what}.sequence.frames`);
+    if (rawFrames.length === 0) fail(`${what}: sequence has no frames.`);
+    const frames: AnimFrame[] = rawFrames.map((rf, fi) => {
+      const o = asObject(rf, `${what}.sequence.frames[${fi}]`);
+      const assetId = asNumber(o.assetId, `${what}.sequence.frames[${fi}].assetId`);
+      const source = sources.get(assetId);
+      if (!source) fail(`${what}: frame references unknown asset ${assetId}.`);
+      return {
+        id: nextFrameId(),
+        source,
+        durationMs: asNumber(o.durationMs, `${what}.sequence.frames[${fi}].durationMs`),
+        offsetX: asNumber(o.offsetX, `${what}.sequence.frames[${fi}].offsetX`),
+        offsetY: asNumber(o.offsetY, `${what}.sequence.frames[${fi}].offsetY`),
+      };
+    });
+    const anim: FrameSequence = { frames, loop: asBoolean(seqObj.loop, `${what}.sequence.loop`) };
+
+    const tracks = asObject(ro.tracks, `${what}.tracks`);
+    const position = parsePositionTrack(tracks.position, `${what}.tracks.position`);
+    const rotation = parseValueTrack(tracks.rotation, `${what}.tracks.rotation`);
+    const scale = parseValueTrack(tracks.scale, `${what}.tracks.scale`);
+    const opacity = parseValueTrack(tracks.opacity, `${what}.tracks.opacity`);
+
+    images.push({
+      id,
+      source: frames[0].source, // original image = first frame's source
+      pos: { x: asNumber(pos.x, `${what}.pos.x`), y: asNumber(pos.y, `${what}.pos.y`) },
+      width,
+      height,
+      rotation: asNumber(ro.rotation, `${what}.rotation`),
+      opacity: asNumber(ro.opacity, `${what}.opacity`),
+      pivot: { x: asNumber(pivot.x, `${what}.pivot.x`), y: asNumber(pivot.y, `${what}.pivot.y`) },
+      anim,
+      track: position,
+      rotTrack: rotation,
+      scaleTrack: scale,
+      opacityTrack: opacity,
+    });
+  }
+
+  const scene = new Scene(sceneWidth, sceneHeight, frameWidth, frameHeight);
+  scene.frameCenter = {
+    x: asNumber(frameCenter.x, "sizes.frameCenter.x"),
+    y: asNumber(frameCenter.y, "sizes.frameCenter.y"),
+  };
+
+  return { scene, cameraZoom, duration, images };
+}
+
+// Read a File chosen by the user and produce the restored state. Throws
+// ProjectLoadError with a readable message on any structural problem.
+export async function loadProjectFromFile(file: File): Promise<LoadedProject> {
+  let text: string;
+  try {
+    text = await file.text();
+  } catch {
+    fail("Could not read the selected file.");
+  }
+  return deserializeProject(text);
 }

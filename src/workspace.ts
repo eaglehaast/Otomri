@@ -15,7 +15,7 @@ import { createFramesPanel } from "./frames-ui";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { makeFrame, moveFrame, removeFrame } from "./frames";
-import { downloadProject } from "./project";
+import { downloadProject, loadProjectFromFile } from "./project";
 import type { Keyframe, RotationKey, ScaleKey, OpacityKey } from "./keyframes";
 import {
   addKeyframe,
@@ -126,6 +126,19 @@ export function renderWorkspace(
   saveProjectButton.type = "button";
   saveProjectButton.textContent = "Save Project";
 
+  // Load Project: picks a saved .json file and restores the whole document.
+  // Parsing/validation happens in ./project; the current composition is only
+  // replaced after every piece decoded successfully (see applyLoaded below).
+  const loadProjectButton = document.createElement("button");
+  loadProjectButton.className = "save-project-button";
+  loadProjectButton.type = "button";
+  loadProjectButton.textContent = "Load Project";
+
+  const projectFileInput = document.createElement("input");
+  projectFileInput.type = "file";
+  projectFileInput.accept = "application/json,.json";
+  projectFileInput.className = "hidden-file-input";
+
   // Mode switcher: Scene (image editing) / Camera (frame positioning).
   const modeGroup = document.createElement("div");
   modeGroup.className = "mode-switch";
@@ -156,6 +169,8 @@ export function renderWorkspace(
     addImageButton,
     duplicateButton,
     saveProjectButton,
+    loadProjectButton,
+    projectFileInput,
     fileInput
   );
 
@@ -190,7 +205,9 @@ export function renderWorkspace(
   sidePanels.className = "side-panels";
   root.append(header, body);
 
-  const scene = new Scene(3840, 3840, 1080, 1920);
+  // Scene is mutable only in its frame parameters; width/height are readonly.
+  // Project loading rebuilds it entirely, so the workspace holds it via `let`.
+  let scene = new Scene(3840, 3840, 1080, 1920);
   const camera = new Camera();
   const timeline = new Timeline(); // shared playback clock (camera/objects/effects)
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -462,6 +479,29 @@ export function renderWorkspace(
 
   saveProjectButton.addEventListener("click", () => {
     downloadProject({ scene, camera, timeline, images: placed });
+  });
+
+  projectFileInput.addEventListener("change", async () => {
+    const [file] = Array.from(projectFileInput.files ?? []);
+    projectFileInput.value = "";
+    if (!file) return;
+    try {
+      const loaded = await loadProjectFromFile(file);
+      // Success path: full replacement of the composition happens here, after
+      // all data (including embedded images) has been validated & decoded.
+      scene = loaded.scene;
+      placed.length = 0;
+      placed.push(...loaded.images);
+      timeline.setDuration(loaded.duration);
+      timeline.seek(0);
+      selectedId = null;
+      selectedKeyId = null;
+      syncUi();
+      requestDraw();
+    } catch (err) {
+      // Any error leaves the current composition untouched.
+      window.alert(`Could not load project: ${(err as Error).message}`);
+    }
   });
 
   let raf = 0;

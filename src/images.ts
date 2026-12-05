@@ -30,6 +30,26 @@ export interface PlacedImage {
   opacityTrack: OpacityTrack; // opacity keyframes (%); independent track
 }
 
+// --- ID reservation helper (used by project loading) -------------------------
+// Reserve an explicit id for a restored image: bumps the counter above it so
+// subsequent new images get fresh unique ids.
+export function reserveImageId(id: number): void {
+  if (id >= nextId) nextId = id + 1;
+}
+
+// Build an ImageSource from an already-decoded element (project restore path).
+export function makeImageSource(
+  element: HTMLImageElement,
+  name: string
+): ImageSource {
+  return {
+    element,
+    name,
+    naturalWidth: element.naturalWidth,
+    naturalHeight: element.naturalHeight,
+  };
+}
+
 // Pivot at the image center for a given top-left position and size.
 export function centerPivot(pos: Vec2, width: number, height: number): Vec2 {
   return { x: pos.x + width / 2, y: pos.y + height / 2 };
