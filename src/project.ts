@@ -102,6 +102,12 @@ export interface ProjectDocument {
     zoom: number; // current screen-px per scene-unit
     panX: number; // screen-space offsets produced by fitting the viewport
     panY: number;
+    // Artistic camera animation tracks (scene-level, independent of objects):
+    // position keys carry the animated frame center (x/y in scene units),
+    // zoom keys carry percents of the base frame size. Same SavedTrack shape
+    // as object tracks — one persistence mechanism for all keyframe data.
+    track: SavedTrack;
+    zoomTrack: SavedTrack;
   };
   duration: number; // animation duration in seconds (shared timeline)
   objects: SavedObject[]; // in layer order (bottom -> top)
@@ -219,6 +225,16 @@ export function serializeProject(state: ProjectState): ProjectDocument {
       // for fidelity of the saved view (not transient interaction state).
       panX: 0,
       panY: 0,
+      // Artistic camera tracks, stored exactly like object tracks: position
+      // keys = animated frame center coords, zoom keys = percents.
+      track: {
+        keys: state.scene.cameraTrack.keyframes.map((k) => ({ id: k.id, time: k.time, x: k.x, y: k.y })),
+        loop: state.scene.cameraTrack.loop,
+      },
+      zoomTrack: {
+        keys: state.scene.cameraZoomTrack.keys.map((k) => ({ id: k.id, time: k.time, value: k.value })),
+        loop: state.scene.cameraZoomTrack.loop,
+      },
     },
     duration: state.timeline.duration,
     objects,
@@ -357,6 +373,18 @@ export async function deserializeProject(json: string): Promise<LoadedProject> {
   const cameraObj = asObject(doc.camera, "camera");
   const cameraZoom = asNumber(cameraObj.zoom, "camera.zoom");
   if (cameraZoom <= 0) fail("Camera zoom must be positive.");
+  // Artistic camera tracks: optional for backward compatibility with files
+  // saved before camera animation existed; validated with the same track
+  // parsers used for object tracks when present.
+  let cameraTrack: { keyframes: Keyframe[]; loop: boolean } | null = null;
+  let cameraZoomTrack: { keys: ScaleKey[]; loop: boolean } | null = null;
+  if (cameraObj.track !== undefined) {
+    const t = parsePositionTrack(cameraObj.track, "camera.track");
+    cameraTrack = { keyframes: t.keyframes, loop: t.loop };
+  }
+  if (cameraObj.zoomTrack !== undefined) {
+    cameraZoomTrack = parseValueTrack(cameraObj.zoomTrack, "camera.zoomTrack");
+  }
   const duration = asNumber(doc.duration, "duration");
   if (duration <= 0) fail("Animation duration must be positive.");
 
@@ -442,6 +470,10 @@ export async function deserializeProject(json: string): Promise<LoadedProject> {
     x: asNumber(frameCenter.x, "sizes.frameCenter.x"),
     y: asNumber(frameCenter.y, "sizes.frameCenter.y"),
   };
+  // Restore the artistic camera tracks when present (empty otherwise — the
+  // same default state a freshly created Scene has).
+  if (cameraTrack) scene.cameraTrack = cameraTrack;
+  if (cameraZoomTrack) scene.cameraZoomTrack = cameraZoomTrack;
 
   return { scene, cameraZoom, duration, images };
 }

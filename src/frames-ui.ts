@@ -8,12 +8,34 @@ import type { FrameSequence } from "./frames";
 import { sequenceDurationMs } from "./frames";
 import type { Keyframe, RotationKey, ScaleKey, OpacityKey } from "./keyframes";
 
+// Every keyframe track kind known to the UI (object tracks + scene camera).
+export type TrackKind =
+  | "position"
+  | "rotation"
+  | "scale"
+  | "opacity"
+  | "camera-position"
+  | "camera-zoom";
+
 export interface FramesPanel {
   element: HTMLElement;
   // Rebuild the list from the selected object's sequence (null hides details).
   refresh: (images: PlacedImage[], selectedId: number | null) => void;
+  // Scene-level camera tracks data, passed for the Camera Keyframes section.
+  setCameraData: (data: CameraPanelData | null) => void;
   // Highlight a keyframe row in sync with canvas/timeline selection.
   setSelectedKey: (keyId: number | null) => void;
+  // Highlight a camera position key row separately (independent selection).
+  setSelectedCameraKey: (keyId: number | null) => void;
+}
+
+// Snapshot of the scene camera tracks handed to the panel on every refresh —
+// the panel stays a pure view and never owns scene state itself.
+export interface CameraPanelData {
+  positionKeys: Keyframe[];
+  zoomKeys: ScaleKey[];
+  positionLoop: boolean;
+  zoomLoop: boolean;
 }
 
 export function createFramesPanel(options: {
@@ -40,8 +62,18 @@ export function createFramesPanel(options: {
   onAddOpacityKeyframe: () => void;
   onSetOpacityKeyValue: (keyId: number, percent: number) => void;
   onRemoveOpacityKeyframe: (keyId: number) => void;
+  // Camera keyframes (scene-level, shown when no object is selected): two
+  // independent tracks over the same mechanism. Position keys carry the
+  // animated frame center (scene units), zoom keys percents of the base size.
+  onAddCameraPositionKeyframe: () => void;
+  onSelectCameraPositionKeyframe: (keyId: number | null) => void;
+  onSetCameraKeyCoordinate: (keyId: number, axis: "x" | "y", value: number) => void;
+  onRemoveCameraPositionKeyframe: (keyId: number) => void;
+  onAddCameraZoomKeyframe: () => void;
+  onSetCameraZoomKeyValue: (keyId: number, percent: number) => void;
+  onRemoveCameraZoomKeyframe: (keyId: number) => void;
   // Cyclic playback toggle for each keyframe track (independent durations).
-  onToggleTrackLoop: (track: "position" | "rotation" | "scale" | "opacity") => void;
+  onToggleTrackLoop: (track: TrackKind) => void;
 }): FramesPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel frames-panel";
@@ -95,7 +127,7 @@ export function createFramesPanel(options: {
 
   // Cyclic playback toggle for this track (independent cycle length).
   const makeTrackLoopRow = (
-    track: "position" | "rotation" | "scale" | "opacity",
+    track: TrackKind,
     label: string
   ): { row: HTMLLabelElement; checkbox: HTMLInputElement } => {
     const row = document.createElement("label");
@@ -109,6 +141,38 @@ export function createFramesPanel(options: {
     return { row, checkbox };
   };
   const positionLoop = makeTrackLoopRow("position", "Loop track");
+
+  // --- Camera keyframes (scene-level, shown when no object is selected) ----
+  // Two independent tracks over the same mechanism: the animated frame center
+  // (position keys) and the zoom percent. They move the composition only;
+  // editor workspace navigation is a separate view transform.
+  const camHeading = document.createElement("h3");
+  camHeading.className = "layers-heading";
+  camHeading.textContent = "Camera Keyframes";
+
+  const camHint = document.createElement("p");
+  camHint.className = "frames-hint keys-hint";
+  camHint.textContent = "Camera animation applies to the scene, not an object.";
+
+  const addCamPosKeyButton = document.createElement("button");
+  addCamPosKeyButton.type = "button";
+  addCamPosKeyButton.className = "frames-add-button keyframe-add";
+  addCamPosKeyButton.textContent = "Add Camera Position Key";
+  addCamPosKeyButton.addEventListener("click", () => options.onAddCameraPositionKeyframe());
+
+  const camPosKeysList = document.createElement("ul");
+  camPosKeysList.className = "layers-list keys-list";
+  const cameraPositionLoop = makeTrackLoopRow("camera-position", "Loop track");
+
+  const addCamZoomKeyButton = document.createElement("button");
+  addCamZoomKeyButton.type = "button";
+  addCamZoomKeyButton.className = "frames-add-button keyframe-add";
+  addCamZoomKeyButton.textContent = "Add Camera Zoom Key";
+  addCamZoomKeyButton.addEventListener("click", () => options.onAddCameraZoomKeyframe());
+
+  const camZoomKeysList = document.createElement("ul");
+  camZoomKeysList.className = "layers-list keys-list";
+  const cameraZoomLoop = makeTrackLoopRow("camera-zoom", "Loop track");
 
   // --- Rotation keyframes of the selected object --------------------------
   const rotHeading = document.createElement("h3");
@@ -170,12 +234,117 @@ export function createFramesPanel(options: {
   root.append(
     heading, hint, loopRow, addButton, list, info,
     keysHeading, addKeyButton, positionLoop.row, keysHint, keysList,
+    camHeading, camHint, addCamPosKeyButton, cameraPositionLoop.row, camPosKeysList,
+    addCamZoomKeyButton, cameraZoomLoop.row, camZoomKeysList,
     rotHeading, addRotKeyButton, rotationLoop.row, rotHint, rotKeysList,
     scaleHeading, addScaleKeyButton, scaleLoop.row, scaleHint, scaleKeysList,
     opacityHeading, addOpacityKeyButton, opacityLoop.row, opacityHint, opacityKeysList
   );
 
   let selectedKeyId: number | null = null;
+  let selectedCameraKeyId: number | null = null;
+
+  // Camera position key row: same layout as object position keys (X/Y of the
+  // frame center in scene units), routed to the camera callbacks.
+  const buildCameraPositionKeyRow = (key: Keyframe): HTMLLIElement => {
+    const li = document.createElement("li");
+    li.className = "layer-row key-row";
+    li.dataset.keyId = String(key.id);
+    if (key.id === selectedCameraKeyId) li.classList.add("selected");
+
+    const num = document.createElement("span");
+    num.className = "frame-num";
+    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+
+    const makeCoordInput = (axis: "x" | "y"): HTMLInputElement => {
+      const input = document.createElement("input");
+      input.type = "number";
+      input.className = "frame-offset";
+      input.step = "10";
+      input.value = String(Math.round(axis === "x" ? key.x : key.y));
+      input.title = `Camera center ${axis.toUpperCase()} (scene units)`;
+      input.addEventListener("change", () => {
+        const v = parseFloat(input.value);
+        if (!Number.isFinite(v)) {
+          input.value = String(Math.round(axis === "x" ? key.x : key.y));
+          return;
+        }
+        options.onSetCameraKeyCoordinate(key.id, axis, v);
+      });
+      return input;
+    };
+
+    const coords = document.createElement("span");
+    coords.className = "frame-fields";
+    const xLabel = document.createElement("label");
+    xLabel.className = "frame-field";
+    const xPrefix = document.createElement("span");
+    xPrefix.textContent = "X";
+    xLabel.append(xPrefix, makeCoordInput("x"));
+    const yLabel = document.createElement("label");
+    yLabel.className = "frame-field";
+    const yPrefix = document.createElement("span");
+    yPrefix.textContent = "Y";
+    yLabel.append(yPrefix, makeCoordInput("y"));
+    coords.append(xLabel, yLabel);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "frame-remove";
+    removeButton.textContent = "\u00d7";
+    removeButton.title = "Remove camera keyframe";
+    removeButton.addEventListener("click", () => options.onRemoveCameraPositionKeyframe(key.id));
+
+    li.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).tagName !== "INPUT") {
+        options.onSelectCameraPositionKeyframe(key.id);
+      }
+    });
+
+    li.append(num, coords, removeButton);
+    return li;
+  };
+
+  // Camera zoom key row: same layout as object scale keys (% of base size).
+  const buildCameraZoomKeyRow = (key: ScaleKey): HTMLLIElement => {
+    const li = document.createElement("li");
+    li.className = "layer-row key-row";
+
+    const num = document.createElement("span");
+    num.className = "frame-num";
+    num.textContent = `${parseFloat(key.time.toFixed(2))}s`;
+
+    const pctWrap = document.createElement("label");
+    pctWrap.className = "frame-field";
+    const pctPrefix = document.createElement("span");
+    pctPrefix.textContent = "%";
+    const pctInput = document.createElement("input");
+    pctInput.type = "number";
+    pctInput.className = "frame-offset";
+    pctInput.step = "5";
+    pctInput.min = "1";
+    pctInput.value = String(Math.round(key.value * 100) / 100);
+    pctInput.title = "Camera zoom at this keyframe (% of base fit)";
+    pctInput.addEventListener("change", () => {
+      const v = parseFloat(pctInput.value);
+      if (!Number.isFinite(v) || v <= 0) {
+        pctInput.value = String(Math.round(key.value * 100) / 100);
+        return;
+      }
+      options.onSetCameraZoomKeyValue(key.id, v);
+    });
+    pctWrap.append(pctPrefix, pctInput);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "frame-remove";
+    removeButton.textContent = "\u00d7";
+    removeButton.title = "Remove camera zoom keyframe";
+    removeButton.addEventListener("click", () => options.onRemoveCameraZoomKeyframe(key.id));
+
+    li.append(num, pctWrap, removeButton);
+    return li;
+  };
 
   const buildKeyRow = (key: Keyframe): HTMLLIElement => {
     const li = document.createElement("li");
@@ -525,6 +694,7 @@ export function createFramesPanel(options: {
       scaleHint.style.display = "none";
       opacityHint.style.display = "none";
       selectedKeyId = null;
+      refreshCameraSection(); // camera tracks are scene-level: always available
       return;
     }
     loopCheckbox.checked = img.anim.loop;
@@ -572,6 +742,43 @@ export function createFramesPanel(options: {
       opacityKeysList.append(buildOpacityKeyRow(key));
     }
     opacityHint.style.display = img.opacityTrack.keys.length === 0 ? "" : "none";
+
+    refreshCameraSection();
+  };
+
+  // --- Camera Keyframes section ---------------------------------------------
+  // Scene-level data handed in by the workspace; null hides the whole section.
+  let cameraData: CameraPanelData | null = null;
+
+  const refreshCameraSection = () => {
+    const visible = cameraData !== null;
+    camHeading.style.display = visible ? "" : "none";
+    camHint.style.display = visible ? "" : "none";
+    addCamPosKeyButton.style.display = visible ? "" : "none";
+    cameraPositionLoop.row.style.display = visible ? "" : "none";
+    camPosKeysList.style.display = visible ? "" : "none";
+    addCamZoomKeyButton.style.display = visible ? "" : "none";
+    cameraZoomLoop.row.style.display = visible ? "" : "none";
+    camZoomKeysList.style.display = visible ? "" : "none";
+    if (!cameraData) return;
+    cameraPositionLoop.checkbox.checked = cameraData.positionLoop;
+    cameraZoomLoop.checkbox.checked = cameraData.zoomLoop;
+    if (selectedCameraKeyId !== null && !cameraData.positionKeys.some((k) => k.id === selectedCameraKeyId)) {
+      selectedCameraKeyId = null;
+    }
+    camPosKeysList.innerHTML = "";
+    for (const key of cameraData.positionKeys) {
+      camPosKeysList.append(buildCameraPositionKeyRow(key));
+    }
+    camZoomKeysList.innerHTML = "";
+    for (const key of cameraData.zoomKeys) {
+      camZoomKeysList.append(buildCameraZoomKeyRow(key));
+    }
+  };
+
+  const setCameraData = (data: CameraPanelData | null) => {
+    cameraData = data;
+    refreshCameraSection();
   };
 
   const setSelectedKey = (keyId: number | null) => {
@@ -582,5 +789,13 @@ export function createFramesPanel(options: {
     }
   };
 
-  return { element: root, refresh, setSelectedKey };
+  const setSelectedCameraKey = (keyId: number | null) => {
+    selectedCameraKeyId = keyId;
+    for (const li of Array.from(camPosKeysList.children)) {
+      const el = li as HTMLElement;
+      el.classList.toggle("selected", Number(el.dataset.keyId) === keyId);
+    }
+  };
+
+  return { element: root, refresh, setCameraData, setSelectedKey, setSelectedCameraKey };
 }

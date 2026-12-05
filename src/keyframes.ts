@@ -333,3 +333,104 @@ export function removeOpacityKeyframe(track: OpacityTrack, keyId: number): void 
   const idx = track.keys.findIndex((k) => k.id === keyId);
   if (idx !== -1) track.keys.splice(idx, 1);
 }
+
+// --- Camera tracks (same mechanism, scene-level independent data) ------------
+// Artistic camera motion lives in two keyframe tracks attached to the scene,
+// not to any object:
+//  * position track: Keyframe uses its x/y fields as the frame center in scene
+//    coordinates (the composition target), reusing PositionTrack as-is;
+//  * zoom track: percent of the base fit scale (100 = the whole scene fits the
+//    viewport / frame fills the preview canvas). It is an entirely independent
+//    track — shares only the interpolation machinery above.
+// These tracks drive the composition only. Editor workspace navigation (the
+// fitted view transform produced by Camera.fit) never reads them, so zooming
+// or panning the workspace does not change the frame composition, and camera
+// keys never move the user's viewport. No rotation / extra effects yet.
+
+// Effective frame-center X (scene units) of a camera position track at time t.
+// Fallback holds the base value when the track has no keys.
+export function cameraCenterAtTime(
+  track: PositionTrack | null,
+  base: Vec2,
+  t: number
+): Vec2 {
+  const keys = track?.keyframes;
+  if (!keys || keys.length === 0) return { x: base.x, y: base.y };
+  return {
+    x: sampleTrack(keys, track.loop, t, (k) => k.x),
+    y: sampleTrack(keys, track.loop, t, (k) => k.y),
+  };
+}
+
+// Effective camera zoom (percent of the base fit scale) at scene time t.
+// No keys -> 100%. Hold outside the key range, linear interpolation between
+// keys; with track.loop the key range repeats cyclically over the shared clock.
+export function cameraZoomAtTime(track: ScaleTrack | null, t: number): number {
+  const keys = track?.keys;
+  if (!keys || keys.length === 0) return 100;
+  return sampleTrack(keys, track.loop, t, (k) => k.value);
+}
+
+// Insert or update a camera position key at the given time with the frame
+// center currently displayed (interpolated from existing keys), so adding a
+// key between existing ones never teleports the composition.
+export function addCameraPositionKeyframe(
+  track: PositionTrack,
+  base: Vec2,
+  time: number
+): Keyframe {
+  const c = cameraCenterAtTime(track, base, time);
+  return upsertKey(
+    track.keyframes,
+    time,
+    () => ({ id: nextKeyframeId(), time, x: c.x, y: c.y }),
+    (existing) => {
+      existing.x = c.x;
+      existing.y = c.y;
+    }
+  );
+}
+
+export function moveCameraPositionKeyToTime(
+  track: PositionTrack,
+  key: Keyframe,
+  time: number,
+  duration: number
+): void {
+  moveKeyframeToTime(track, key, time, duration);
+}
+
+export function removeCameraPositionKeyframe(track: PositionTrack, keyId: number): void {
+  removeKeyframe(track, keyId);
+}
+
+// Insert or update a camera zoom key at the given time with the currently
+// displayed zoom percent, so adding a key between existing ones never changes
+// the visual state.
+export function addCameraZoomKeyframe(
+  track: ScaleTrack,
+  time: number
+): ScaleKey {
+  const value = cameraZoomAtTime(track, time);
+  return upsertKey(
+    track.keys,
+    time,
+    () => ({ id: nextKeyframeId(), time, value }),
+    (existing) => {
+      existing.value = value;
+    }
+  );
+}
+
+export function moveCameraZoomKeyToTime(
+  track: ScaleTrack,
+  key: ScaleKey,
+  time: number,
+  duration: number
+): void {
+  moveScaleKeyToTime(track, key, time, duration);
+}
+
+export function removeCameraZoomKeyframe(track: ScaleTrack, keyId: number): void {
+  removeScaleKeyframe(track, keyId);
+}

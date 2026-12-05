@@ -1,6 +1,9 @@
 // Generic 2D scene model: size, frame (independent width/height), grid.
 // Independent of any animation technique.
 
+import type { PositionTrack, ScaleTrack } from "./keyframes";
+import { createTrack, createScaleTrack } from "./keyframes";
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -21,8 +24,17 @@ export class Scene {
   frameWidth: number;
   frameHeight: number;
 
-  // Frame center position in scene coordinates.
+  // Frame center position in scene coordinates (base value / fallback when the
+  // camera position track has no keys).
   frameCenter: Vec2;
+
+  // Artistic camera animation tracks (scene-level, independent of any object):
+  // cameraTrack drives the animated frame center (keyframe x/y = center coords),
+  // cameraZoomTrack drives the zoom percent. Both reuse the generic keyframe
+  // interpolation machinery from ./keyframes over the shared scene clock.
+  // They never affect editor navigation (workspace fit/zoom is separate).
+  cameraTrack: PositionTrack;
+  cameraZoomTrack: ScaleTrack;
 
   constructor(width = 3840, height = 3840, frameWidth = 1080, frameHeight = 1920) {
     this.width = width;
@@ -30,6 +42,8 @@ export class Scene {
     this.frameWidth = frameWidth;
     this.frameHeight = frameHeight;
     this.frameCenter = { x: width / 2, y: height / 2 };
+    this.cameraTrack = createTrack();
+    this.cameraZoomTrack = createScaleTrack();
   }
 
   frameRect(): FrameRect {
