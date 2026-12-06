@@ -86,28 +86,35 @@ export function renderWorkspace(
     }
   };
 
-  let frameFileTarget: PlacedImage | null = null;
-  fileInput.addEventListener("cancel", () => { frameFileTarget = null; });
+  let importRequest: { kind: "images" } | { kind: "frames"; target: PlacedImage | null } | null = null;
+  fileInput.addEventListener("cancel", () => { importRequest = null; });
 
   fileInput.addEventListener("change", async () => {
     const files = Array.from(fileInput.files ?? []);
-    const target = frameFileTarget;
-    frameFileTarget = null;
+    const request = importRequest;
+    importRequest = null;
     fileInput.value = "";
-    if (files.length === 0) return;
+    if (!request || files.length === 0) return;
 
     const images = await loadFiles(files);
-    if (!images) return;
+    if (!images?.length) return;
 
-    if (target) {
-      if (!placed.includes(target)) return;
-      for (const created of images) {
-        // Reuse the decoded source; new states go last in the sequence.
-        target.anim.frames.push(makeFrame(created.source));
+    if (request.kind === "frames") {
+      if (request.target && !placed.includes(request.target)) return;
+      const target = request.target ?? images[0];
+      const addedFrames = (request.target ? images : images.slice(1))
+        .map((image) => makeFrame(image.source));
+      target.anim.frames.push(...addedFrames);
+      if (!request.target) {
+        const startCount = placed.length;
+        placed.push(target);
+        placeNewImages(placed, scene, startCount);
+        selectedId = target.id;
+        expandedFramesId = target.id;
       }
       if (mode === "scene" && selectedId === target.id) {
         stopGroupPlayback();
-        previewFrameId = target.anim.frames[target.anim.frames.length - images.length].id;
+        previewFrameId = request.target ? addedFrames[0].id : target.anim.frames[0].id;
       }
       syncUi();
       requestDraw();
@@ -381,32 +388,13 @@ export function renderWorkspace(
       syncUi();
       requestDraw();
     },
-    // Rotation is a static Scene-mode parameter (numeric editing). It does not
-    // affect keyframes or frame sequences — only the rendered/hit geometry.
-    onSetRotation: (degrees) => {
-      const img = mode === "scene" ? selectedImage() : null;
-      if (!img) return;
-      img.rotation = degrees;
-      syncUi();
-      requestDraw();
-    },
-    // Opacity is a static Scene-mode base parameter (0..100%), default 100.
-    // Like rotation, it never touches keyframes; in Animation mode the opacity
-    // track overrides it while animating (see displayOpacity).
-    onSetOpacity: (percent) => {
-      const img = mode === "scene" ? selectedImage() : null;
-      if (!img) return;
-      img.opacity = Math.min(Math.max(percent, 0), 100);
-      syncUi();
-      requestDraw();
-    },
   });
 
   // Frames panel: sequence editor for the object selected in Layers.
   const framesPanel = createFramesPanel({
     onPreviewFrame: selectPreviewFrame,
     onAddFrame: () => {
-      frameFileTarget = selectedImage();
+      importRequest = { kind: "frames", target: selectedImage() };
       fileInput.click(); // reuse the existing import mechanism
     },
     onSetDuration: (frameIndex, ms) => {
@@ -681,16 +669,13 @@ export function renderWorkspace(
     animationModeButton.classList.toggle("active", mode === "animation");
     timelineUI.element.style.display = animating ? "" : "none";
     const editingFrames = editable && selectedId !== null && selectedId === expandedFramesId;
-    framesPanel.element.style.display = animating || editingFrames ? "" : "none";
-    framesPanel.element.classList.toggle("scene-frames", editingFrames);
+    framesPanel.element.style.display = animating || editingFrames || (editable && selectedId === null) ? "" : "none";
+    framesPanel.element.classList.toggle("scene-frames", editable);
     groupNameLabel.hidden = !editingFrames;
     if (editingFrames && document.activeElement !== groupName) {
       const img = selectedImage();
       groupName.value = img?.name || img?.source.name || "";
     }
-    const invalidGroups = [...checkedGroups].filter((id) =>
-      !placed.some((img) => img.id === id && img.anim.frames.length > 1));
-    for (const id of invalidGroups) checkedGroups.delete(id);
     if ([...playbackGroups].some((id) =>
       !placed.some((img) => img.id === id && img.anim.frames.length > 1))) stopGroupPlayback();
     layersPanel.refresh(placed, mode === "camera" ? null : selectedId,
@@ -892,7 +877,10 @@ export function renderWorkspace(
     return Math.hypot(dx, dy);
   };
 
-  addImageButton.addEventListener("click", () => fileInput.click());
+  addImageButton.addEventListener("click", () => {
+    importRequest = { kind: "images" };
+    fileInput.click();
+  });
 
   canvas.addEventListener("pointerdown", (e) => {
     if (!ctx || preview) return; // the preview overlay blocks editing anyway
@@ -1198,15 +1186,26 @@ export function renderWorkspace(
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Delete" || selectedId === null) return;
-    if (mode !== "scene") return; // deletion is disabled in Camera/Animation modes
-    const target = e.target as HTMLElement | null;
-    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
-      return;
+    if (e.key !== "Delete" && e.key !== "Backspace") return;
+    if (mode !== "scene" || preview || e.defaultPrevented || e.repeat ||
+      e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (target instanceof HTMLElement && (target.isContentEditable ||
+      target.matches("input:not([type=checkbox]), textarea, select"))) return;
+
+    const ids = checkedGroups.size ? checkedGroups : new Set(selectedId === null ? [] : [selectedId]);
+    if (!ids.size) return;
+    e.preventDefault();
+    for (let index = placed.length - 1; index >= 0; index--) {
+      if (ids.has(placed[index].id)) placed.splice(index, 1);
     }
-    const idx = placed.findIndex((i) => i.id === selectedId);
-    if (idx !== -1) placed.splice(idx, 1);
-    selectedId = null;
+    if (selectedId !== null && ids.has(selectedId)) {
+      selectedId = null;
+      selectedKeyId = null;
+      previewFrameId = null;
+    }
+    if (expandedFramesId !== null && ids.has(expandedFramesId)) expandedFramesId = null;
+    checkedGroups.clear();
     syncUi();
     requestDraw();
   };
@@ -1215,6 +1214,7 @@ export function renderWorkspace(
   const resizeObserver = new ResizeObserver(requestDraw);
   resizeObserver.observe(viewport);
 
+  syncUi();
   requestDraw();
 
   // Cleanup when the workspace is removed from the DOM.

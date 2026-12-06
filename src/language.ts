@@ -1,5 +1,6 @@
 const russian = new Map<string, string>([
-  ["Include in playback: {0}", "Включить в воспроизведение: {0}"],
+  ["Add frames to create a group, or select an existing layer.", "Добавьте кадры, чтобы создать группу, или выберите существующий слой."],
+  ["Select group: {0}", "Отметить группу: {0}"],
   ["Play checked groups or the selected group", "Проиграть отмеченные группы или выбранную группу"],
   ["Frames ({0})", "Кадры ({0})"],
   ["Group name", "Название группы"],

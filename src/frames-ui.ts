@@ -86,7 +86,7 @@ export function createFramesPanel(options: {
 
   const hint = document.createElement("p");
   hint.className = "frames-hint";
-  localize(hint, "textContent", "Select an object in Layers to edit its frames.");
+  localize(hint, "textContent", "Add frames to create a group, or select an existing layer.");
 
   const loopRow = document.createElement("label");
   loopRow.className = "frames-loop";
@@ -686,7 +686,6 @@ export function createFramesPanel(options: {
     const editable = img !== null;
     hint.style.display = editable ? "none" : "";
     loopRow.style.display = editable ? "" : "none";
-    addButton.style.display = editable ? "" : "none";
     list.style.display = editable ? "" : "none";
     info.style.display = editable ? "" : "none";
     keysHeading.style.display = editable ? "" : "none";

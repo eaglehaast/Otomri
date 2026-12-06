@@ -284,7 +284,7 @@ button.layer-name {
 }
 
 .layer-frame-button,
-.layer-playback button,
+.layer-playback,
 .frame-switcher button,
 .frame-thumbnail-button,
 .group-name input {
@@ -297,20 +297,34 @@ button.layer-name {
 }
 
 .layer-frame-button,
-.layer-playback button,
+.layer-playback,
 .frame-switcher button,
 .frame-thumbnail-button {
   cursor: pointer;
 }
 
 .layer-playback:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
   margin-bottom: 0.5rem;
 }
 
-.layer-playback button:disabled {
+.layer-playback::before {
+  content: "";
+  border-block: 0.4rem solid transparent;
+  border-inline-start: 0.65rem solid currentColor;
+}
+
+.layer-playback[data-playing="true"]::before {
+  width: 0.65rem;
+  height: 0.8rem;
+  border: 0;
+  border-inline: 0.2rem solid currentColor;
+}
+
+.layer-playback:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -760,52 +774,6 @@ button.layer-name {
 }
 
 /* Rotation property editor in the Layers panel */
-.layer-props {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-top: 1px solid rgba(214, 218, 225, 0.08);
-}
-
-.prop-label {
-  font-size: 12px;
-  color: #9aa3af;
-}
-
-.rotation-input {
-  width: 64px;
-  background: #0d0f12;
-  color: #e6e9ef;
-  border: 1px solid #2a2f38;
-  border-radius: 6px;
-  padding: 4px 6px;
-  font-size: 12px;
-}
-
-.rotation-input:disabled {
-  opacity: 0.4;
-}
-
-.rotation-reset {
-  background: #1c2027;
-  color: #e6e9ef;
-  border: 1px solid #2a2f38;
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.rotation-reset:hover:not(:disabled) {
-  border-color: #7fb3ff;
-}
-
-.rotation-reset:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 /* Preview button: same header-button look as Duplicate / Save Project. */
 .preview-button {
   padding: 0.45rem 0.9rem;
