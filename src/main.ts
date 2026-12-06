@@ -1,6 +1,7 @@
 import "./style.css";
 import { renderMainMenu } from "./menu";
 import { renderWorkspace } from "./workspace";
+import { loadDemo, type DemoItem } from "./demo";
 
 const app = document.getElementById("app");
 
@@ -13,9 +14,11 @@ function showMenu(): void {
   app!.append(renderMainMenu(onOpenTechnique));
 }
 
-function onOpenTechnique(technique: string): void {
+async function onOpenTechnique(technique: string, demo?: ReadonlySet<DemoItem>): Promise<void> {
+  const initial = demo ? await loadDemo(demo) : undefined;
+  const workspace = renderWorkspace(technique, showMenu, initial);
   app!.innerHTML = "";
-  app!.append(renderWorkspace(technique, showMenu));
+  app!.append(workspace);
 }
 
 showMenu();

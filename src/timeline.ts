@@ -39,12 +39,12 @@ export class Timeline {
     this.emit();
   }
 
-  play(): void {
+  play(now = performance.now()): void {
     if (this.playing) return;
     // If stopped at the end, restart from the beginning.
     if (!this.loop && this.currentTime >= this.duration) this.currentTime = 0;
     this.playing = true;
-    this.lastStamp = performance.now();
+    this.lastStamp = now;
     this.emit();
   }
 

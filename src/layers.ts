@@ -17,8 +17,9 @@ export function createLayersPanel(options: {
   onSelect: (id: number) => void;
   onTogglePlaybackGroup: (id: number, checked: boolean) => void;
   onPlay: (id: number) => void;
-  onPause: () => void;
+  onPause: (id: number) => void;
   onAddLayer: () => void;
+  onToggleBackground: () => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
 }): LayersPanel {
   const root = document.createElement("aside");
@@ -34,7 +35,11 @@ export function createLayersPanel(options: {
   addLayer.className = "layer-add";
   localize(addLayer, "textContent", "+ Add sprite or sequence");
   addLayer.addEventListener("click", options.onAddLayer);
-  root.append(list, addLayer);
+  const background = document.createElement("button");
+  background.type = "button";
+  background.className = "layer-add";
+  background.addEventListener("click", options.onToggleBackground);
+  root.append(list, addLayer, background);
 
   let dragFromIndex: number | null = null;
 
@@ -48,7 +53,7 @@ export function createLayersPanel(options: {
     editable: boolean, checked: boolean, canPlay: boolean, playing: boolean): HTMLLIElement => {
     const li = document.createElement("li");
     li.className = "layer-row";
-    li.draggable = true;
+    li.draggable = !img.background;
     li.dataset.index = String(index);
 
     const thumb = document.createElement("canvas");
@@ -73,7 +78,7 @@ export function createLayersPanel(options: {
     li.append(thumb, name);
 
     li.addEventListener("click", () => options.onSelect(img.id));
-    if (editable) {
+    if (editable && !img.background) {
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = checked;
@@ -90,10 +95,17 @@ export function createLayersPanel(options: {
       localize(playback, "title", label, name.textContent);
       playback.addEventListener("click", (event) => {
         event.stopPropagation();
-        if (playing) options.onPause();
+        if (playing) options.onPause(img.id);
         else options.onPlay(img.id);
       });
       li.prepend(playback, checkbox);
+    }
+    if (img.background) {
+      li.classList.add("layer-background");
+      const badge = document.createElement("span");
+      badge.className = "background-badge";
+      localize(badge, "textContent", "Background");
+      li.append(badge);
     }
 
     li.addEventListener("dragstart", (e) => {
@@ -142,6 +154,10 @@ export function createLayersPanel(options: {
 
   const refresh: LayersPanel["refresh"] = (images, selectedId, editable, checkedIds, playingIds) => {
     addLayer.hidden = !editable;
+    background.hidden = !editable;
+    const selected = images.find((img) => img.id === selectedId);
+    background.disabled = !selected || selected.anim.frames.length !== 1;
+    localize(background, "textContent", selected?.background ? "Unset background" : "Set as background");
     const multi = checkedIds.size > 1;
     const checkedCanPlay = multi && images.some((img) => checkedIds.has(img.id) && img.anim.frames.length > 1);
     list.innerHTML = "";
@@ -149,8 +165,8 @@ export function createLayersPanel(options: {
     for (let i = images.length - 1; i >= 0; i--) {
       const img = images[i];
       const checked = checkedIds.has(img.id);
-      const playing = playingIds?.has(img.id) === true || (playingIds !== null && multi && checked);
-      const canPlay = playingIds === null && (multi ? checkedCanPlay : img.anim.frames.length > 1);
+      const playing = playingIds?.has(img.id) === true;
+      const canPlay = multi ? checkedCanPlay : img.anim.frames.length > 1;
       const li = buildRow(img, images.length - 1 - i, editable, checked, canPlay, playing);
       if (images[i].id === selectedId) li.classList.add("selected");
       list.append(li);

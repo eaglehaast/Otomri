@@ -15,6 +15,7 @@ import { createLayersPanel } from "./layers";
 import { createFramesPanel } from "./frames-ui";
 import { createFrameStrip } from "./frame-strip";
 import { copyImageState, copySceneState, createHistory } from "./history";
+import { downloadVideo, recordScene } from "./scene-recording";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { openFramePreview } from "./preview";
@@ -48,7 +49,8 @@ type Mode = "scene" | "camera" | "animation";
 
 export function renderWorkspace(
   technique: string,
-  onBackToMenu: () => void
+  onBackToMenu: () => void,
+  initial?: { scene: Scene; images: PlacedImage[] },
 ): HTMLElement {
   const root = document.createElement("div");
   root.className = "screen workspace";
@@ -94,7 +96,7 @@ export function renderWorkspace(
     const images = await loadFiles(files);
     if (!images?.length) return;
 
-    if (request.target && !placed.includes(request.target)) return;
+    if (request.target && (!placed.includes(request.target) || request.target.background)) return;
     const target = request.target ?? images[0];
     const addedFrames = (request.target ? images : images.slice(1))
       .map((image) => makeFrame(image.source));
@@ -106,7 +108,7 @@ export function renderWorkspace(
       selectedId = target.id;
     }
     if (mode === "scene" && selectedId === target.id) {
-      stopGroupPlayback();
+      groupPlayback.delete(target.id);
       previewFrameId = request.target ? addedFrames[0].id : target.anim.frames[0].id;
     }
     syncUi();
@@ -169,6 +171,7 @@ export function renderWorkspace(
     ["0", "Reset scene zoom"],
     ["Shift / Ctrl / ⌘", "Shift: select a range · Ctrl/⌘: select frames"],
     ["⌫ / Delete", "Delete selected groups"],
+    ["⌫ / Delete", "Delete selected frames while using a frame track"],
     ["Esc", "Close tools or preview"],
     ["?", "Keyboard shortcuts"],
   ]) {
@@ -179,9 +182,14 @@ export function renderWorkspace(
     helpList.append(key, description);
   }
   shortcuts.append(helpButton, helpList);
+  const recordButton = document.createElement("button");
+  recordButton.type = "button";
+  recordButton.className = "record-button";
+  localize(recordButton, "textContent", "Record");
   header.append(
     backButton,
     shortcuts,
+    recordButton,
     createLanguageSwitcher(),
     projectFileInput,
     fileInput
@@ -242,17 +250,16 @@ export function renderWorkspace(
 
   // Scene is mutable only in its frame parameters; width/height are readonly.
   // Project loading rebuilds it entirely, so the workspace holds it via `let`.
-  let scene = new Scene(3840, 3840, 1080, 1920);
+  let scene = initial?.scene ?? new Scene(3840, 3840, 1080, 1920);
   const camera = new Camera();
   let sceneZoom = 1;
   let sceneOffset = { x: 0, y: 0 };
   const timeline = new Timeline(); // shared playback clock (camera/objects/effects)
-  const groupTimeline = new Timeline();
+  const groupPlayback = new Map<number, Timeline>();
   const checkedGroups = new Set<number>();
-  const playbackGroups = new Set<number>();
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
-  const placed: PlacedImage[] = [];
+  const placed = initial?.images ?? [];
   const history = createHistory<{
     scene: Scene;
     images: PlacedImage[];
@@ -267,6 +274,35 @@ export function renderWorkspace(
   let mode: Mode = "scene"; // Scene is active by default
   // Active clean frame preview overlay (see the Preview button handling below).
   let preview: PreviewHandle | null = null;
+  let recording: ReturnType<typeof recordScene> | null = null;
+  const finishRecording = () => {
+    recording = null;
+    recordButton.disabled = false;
+    recordButton.setAttribute("aria-pressed", "false");
+    localize(recordButton, "textContent", "Record");
+  };
+  recordButton.addEventListener("click", () => {
+    if (recording) {
+      recordButton.disabled = true;
+      recording.stop();
+      return;
+    }
+    const onError = () => {
+      finishRecording();
+      window.alert(translate("Could not record video"));
+    };
+    try {
+      recording = recordScene(scene, (video) => {
+        finishRecording();
+        downloadVideo(video);
+      }, onError);
+      recordButton.setAttribute("aria-pressed", "true");
+      localize(recordButton, "textContent", "Stop and save recording");
+      requestDraw();
+    } catch {
+      onError();
+    }
+  });
 
   const recordEdit = () => {
     if (restoringHistory || dragMode !== "none" || draggedTimelineKey) return;
@@ -303,32 +339,47 @@ export function renderWorkspace(
   };
 
   const stopGroupPlayback = () => {
-    groupTimeline.stop();
-    playbackGroups.clear();
+    groupPlayback.clear();
   };
 
+  const activePlaybackIds = () => new Set([...groupPlayback]
+    .filter(([, clock]) => clock.playing).map(([id]) => id));
+
   const playGroups = (id: number) => {
-    if (mode !== "scene" || preview || groupTimeline.playing) return;
+    if (mode !== "scene" || preview) return;
     const groups = placed.filter((img) => img.anim.frames.length > 1 &&
       (checkedGroups.size > 1 ? checkedGroups.has(img.id) : img.id === id));
     if (!groups.length) return;
-    if (groups.length !== playbackGroups.size || groups.some((img) => !playbackGroups.has(img.id))) {
-      stopGroupPlayback();
-      for (const img of groups) playbackGroups.add(img.id);
+    const now = performance.now();
+    for (const img of groups) {
+      let clock = groupPlayback.get(img.id);
+      if (!clock) {
+        clock = new Timeline(img.anim.loop ? Infinity : sequenceDurationMs(img.anim) / 1000);
+        groupPlayback.set(img.id, clock);
+      }
+      clock.play(now);
     }
-    groupTimeline.setDuration(groups.some((img) => img.anim.loop)
-      ? Infinity : Math.max(...groups.map((img) => sequenceDurationMs(img.anim))) / 1000);
-    groupTimeline.play();
     syncUi();
     requestDraw();
   };
 
-  const displayedFrame = (img: PlacedImage) =>
-    playbackGroups.has(img.id) ? frameAtTime(img.anim, groupTimeline.currentTime) :
-      img.id === selectedId ? scenePreviewFrame() : undefined;
+  const pauseGroups = (id?: number) => {
+    const together = id !== undefined && checkedGroups.size > 1 && checkedGroups.has(id);
+    for (const [groupId, clock] of groupPlayback) {
+      if (id === undefined || groupId === id || (together && checkedGroups.has(groupId))) clock.pause();
+    }
+    syncUi();
+    requestDraw();
+  };
+
+  const displayedFrame = (img: PlacedImage) => {
+    const clock = groupPlayback.get(img.id);
+    if (clock) return frameAtTime(img.anim, clock.currentTime);
+    return img.id === selectedId ? scenePreviewFrame() : undefined;
+  };
 
   const selectPreviewFrame = (id: number) => {
-    stopGroupPlayback();
+    if (selectedId !== null) groupPlayback.delete(selectedId);
     previewFrameId = id;
     syncUi();
     requestDraw();
@@ -373,15 +424,24 @@ export function renderWorkspace(
       fileInput.click();
     },
     onPlay: playGroups,
-    onPause: () => {
-      groupTimeline.pause();
+    onPause: pauseGroups,
+    onToggleBackground: () => {
+      const img = selectedImage();
+      if (!img || img.anim.frames.length !== 1) return;
+      const enable = !img.background;
+      for (const item of placed) item.background = item === img && enable || undefined;
+      if (enable) {
+        placed.splice(placed.indexOf(img), 1);
+        placed.unshift(img);
+        checkedGroups.delete(img.id);
+        groupPlayback.delete(img.id);
+      }
       syncUi();
       requestDraw();
     },
     onTogglePlaybackGroup: (id, checked) => {
       if (checked) checkedGroups.add(id);
       else checkedGroups.delete(id);
-      stopGroupPlayback();
       syncUi();
       requestDraw();
     },
@@ -391,8 +451,9 @@ export function renderWorkspace(
       requestDraw();
     },
     onReorder: (from, to) => {
+      if (placed[from]?.background) return;
       const [img] = placed.splice(from, 1);
-      if (img) placed.splice(to, 0, img);
+      if (img) placed.splice(Math.max(placed[0]?.background ? 1 : 0, to), 0, img);
       syncUi();
       requestDraw();
     },
@@ -402,6 +463,7 @@ export function renderWorkspace(
   const framesPanel = createFramesPanel({
     onPreviewFrame: selectPreviewFrame,
     onAddFrame: () => {
+      if (selectedImage()?.background) return;
       importRequest = { target: selectedImage() };
       fileInput.click(); // reuse the existing import mechanism
     },
@@ -409,7 +471,7 @@ export function renderWorkspace(
       const img = selectedImage();
       const frame = img?.anim.frames[frameIndex];
       if (!frame) return;
-      if (img && playbackGroups.has(img.id)) stopGroupPlayback();
+      if (img) groupPlayback.delete(img.id);
       frame.durationMs = ms;
       syncUi();
       requestDraw();
@@ -434,7 +496,7 @@ export function renderWorkspace(
     onToggleLoop: () => {
       const img = selectedImage();
       if (!img) return;
-      if (playbackGroups.has(img.id)) stopGroupPlayback();
+      groupPlayback.delete(img.id);
       img.anim.loop = !img.anim.loop;
       syncUi();
       requestDraw();
@@ -644,6 +706,7 @@ export function renderWorkspace(
   offsetLabel.className = "frame-offset-toggle";
   const offsetToggle = document.createElement("input");
   offsetToggle.type = "checkbox";
+  offsetToggle.addEventListener("change", syncFrameArrangement);
   const offsetText = document.createElement("span");
   localize(offsetText, "textContent", "Move only this frame");
   offsetLabel.append(offsetToggle, offsetText);
@@ -652,6 +715,11 @@ export function renderWorkspace(
   inspector.className = "object-inspector";
   inspector.append(groupNameLabel, objectTools);
   sidePanels.append(layersPanel.element, inspector);
+
+  function syncFrameArrangement() {
+    syncUi();
+    requestDraw();
+  }
   body.append(sidePanels);
 
   // --- Clean frame preview (Preview button) --------------------------------
@@ -674,7 +742,7 @@ export function renderWorkspace(
   };
 
   const openPreview = () => {
-    if (groupTimeline.playing) groupTimeline.pause();
+    for (const clock of groupPlayback.values()) clock.pause();
     if (preview) return;
     // Freeze any running editor playback; the preview starts from a paused
     // shared clock at the current time (the time itself is not reset).
@@ -721,12 +789,13 @@ export function renderWorkspace(
       const img = selectedImage();
       groupName.value = img?.name || img?.source.name || "";
     }
-    if ([...playbackGroups].some((id) =>
-      !placed.some((img) => img.id === id && img.anim.frames.length > 1))) stopGroupPlayback();
+    for (const id of groupPlayback.keys()) {
+      if (!placed.some((img) => img.id === id && img.anim.frames.length > 1)) groupPlayback.delete(id);
+    }
     layersPanel.refresh(placed, mode === "camera" ? null : selectedId,
       editable, checkedGroups,
-      groupTimeline.playing ? playbackGroups : null);
-    if (animating) framesPanel.refresh(placed, selectedId);
+      activePlaybackIds());
+    if (animating) framesPanel.refresh(placed, selectedImage()?.background ? null : selectedId);
     refreshFrameTracks();
     framesPanel.setSelectedKey(selectedKeyId);
     framesPanel.setCameraData(animating && selectedId === null ? {
@@ -747,6 +816,11 @@ export function renderWorkspace(
   localize(timelineDock, "aria-label", "Timeline");
   const trackList = document.createElement("div");
   trackList.className = "frame-track-list";
+  root.addEventListener("pointerdown", (event) => {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && trackList.contains(focused) &&
+      event.target instanceof Node && !trackList.contains(event.target)) focused.blur();
+  });
   const animationTools = document.createElement("div");
   animationTools.className = "animation-tools";
   animationTools.append(timelineUI.element, framesPanel.element);
@@ -757,13 +831,14 @@ export function renderWorkspace(
   function refreshFrameTracks() {
     trackList.hidden = mode !== "scene";
     if (mode !== "scene") return;
-    const ids = new Set(placed.map((img) => img.id));
+    const tracks = placed.filter((img) => !img.background).reverse();
+    const ids = new Set(tracks.map((img) => img.id));
     for (const [id, strip] of frameStrips) {
       if (ids.has(id)) continue;
       strip.element.remove();
       frameStrips.delete(id);
     }
-    for (const [index, img] of [...placed].reverse().entries()) {
+    for (const [index, img] of tracks.entries()) {
       const current = () => placed.find((item) => item.id === img.id);
       let strip = frameStrips.get(img.id);
       if (!strip) {
@@ -771,6 +846,19 @@ export function renderWorkspace(
           onPreview: (id) => {
             selectedId = img.id;
             selectPreviewFrame(id);
+          },
+          onArrange: () => {
+            const target = current();
+            if (!target) return;
+            if (isEditingObject() && editingObjectId === target.id && offsetToggle.checked) {
+              offsetToggle.checked = false;
+              syncUi();
+              requestDraw();
+              return;
+            }
+            openObjectTools(target);
+            offsetToggle.checked = true;
+            syncUi();
           },
           onAddFrames: () => {
             const target = current();
@@ -781,7 +869,7 @@ export function renderWorkspace(
           onToggleLoop: () => {
             const target = current();
             if (!target) return;
-            if (playbackGroups.has(target.id)) stopGroupPlayback();
+            groupPlayback.delete(target.id);
             target.anim.loop = !target.anim.loop;
             syncUi();
             requestDraw();
@@ -790,7 +878,7 @@ export function renderWorkspace(
           onResize: (durations) => {
             const target = current();
             if (!target) return;
-            if (playbackGroups.has(target.id)) stopGroupPlayback();
+            groupPlayback.delete(target.id);
             for (const frame of target.anim.frames) {
               const duration = durations.get(frame.id);
               if (duration !== undefined) frame.durationMs = duration;
@@ -804,7 +892,8 @@ export function renderWorkspace(
       if (trackList.children[index] !== strip.element) {
         trackList.insertBefore(strip.element, trackList.children[index] ?? null);
       }
-      strip.refresh(img, img.id === selectedId ? scenePreviewFrame()?.id : undefined);
+      strip.refresh(img, img.id === selectedId ? scenePreviewFrame()?.id : undefined,
+        editingObjectId === img.id && offsetToggle.checked);
     }
   }
 
@@ -833,6 +922,12 @@ export function renderWorkspace(
       scene = loaded.scene;
       placed.length = 0;
       placed.push(...loaded.images);
+      const background = placed.find((img) => img.background);
+      if (background) {
+        for (const img of placed) if (img !== background) img.background = undefined;
+        placed.splice(placed.indexOf(background), 1);
+        placed.unshift(background);
+      }
       restoringHistory = true;
       try {
         timeline.stop();
@@ -877,11 +972,16 @@ export function renderWorkspace(
   const drawFrame = (now: number) => {
     raf = 0;
     timeline.tick(now);
-    const wasPlaying = groupTimeline.playing;
-    groupTimeline.tick(now);
-    if (wasPlaying && !groupTimeline.playing) syncUi();
+    let groupEnded = false;
+    for (const clock of groupPlayback.values()) {
+      if (!clock.playing) continue;
+      clock.tick(now);
+      if (!clock.playing) groupEnded = true;
+    }
+    if (groupEnded) syncUi();
     draw();
-    if (timeline.playing || groupTimeline.playing) {
+    recording?.draw(scene, displayImages(), timeline.currentTime, mode === "animation", now);
+    if (timeline.playing || activePlaybackIds().size || recording) {
       raf = requestAnimationFrame(drawFrame);
     }
   };
@@ -1025,7 +1125,7 @@ export function renderWorkspace(
   const openObjectTools = (img: PlacedImage) => {
     if (mode !== "scene" || preview) return;
     const frame = displayedFrame(img);
-    stopGroupPlayback();
+    groupPlayback.delete(img.id);
     selectedId = editingObjectId = img.id;
     previewFrameId = frame?.id ?? null;
     offsetToggle.checked = false;
@@ -1086,7 +1186,7 @@ export function renderWorkspace(
             offsetToggle.checked && draggedImage.anim.frames.length > 1) {
             draggedFrame = displayedFrame(draggedImage) ?? undefined;
             if (draggedFrame) {
-              stopGroupPlayback();
+              groupPlayback.delete(draggedImage.id);
               previewFrameId = draggedFrame.id;
             }
           }
@@ -1448,11 +1548,9 @@ export function renderWorkspace(
         if (timeline.playing) timeline.pause();
         else timeline.play();
       } else if (mode === "scene") {
-        if (groupTimeline.playing) {
+        if (activePlaybackIds().size) {
           e.preventDefault();
-          groupTimeline.pause();
-          syncUi();
-          requestDraw();
+          pauseGroups();
         } else {
           const id = selectedId ?? checkedGroups.values().next().value;
           if (id === undefined || id === null) return;
@@ -1463,6 +1561,28 @@ export function renderWorkspace(
       return;
     }
     if ((e.key !== "Delete" && e.key !== "Backspace") || mode !== "scene" || preview) return;
+    if (target instanceof Node && trackList.contains(target)) {
+      e.preventDefault();
+      const activeTrack = [...frameStrips].find(([, strip]) => strip.element.contains(target));
+      if (!activeTrack) return;
+      const [groupId, strip] = activeTrack;
+      const group = placed.find((img) => img.id === groupId);
+      if (!group) return;
+      const frames = group.anim.frames;
+      const selectedFrames = strip.selectedFrameIds();
+      const firstRemoved = frames.findIndex((frame) => selectedFrames.has(frame.id));
+      if (firstRemoved < 0 || frames.every((frame) => selectedFrames.has(frame.id))) return;
+      groupPlayback.delete(groupId);
+      for (let index = frames.length - 1; index >= 0; index--) {
+        if (selectedFrames.has(frames[index].id)) removeFrame(group.anim, index);
+      }
+      selectedId = groupId;
+      previewFrameId = frames[Math.min(firstRemoved, frames.length - 1)].id;
+      syncUi();
+      strip.element.focus({ preventScroll: true });
+      requestDraw();
+      return;
+    }
 
     const ids = checkedGroups.size ? checkedGroups : new Set(selectedId === null ? [] : [selectedId]);
     if (!ids.size) return;
@@ -1490,6 +1610,7 @@ export function renderWorkspace(
   // Cleanup when the workspace is removed from the DOM.
   const observer = new MutationObserver(() => {
     if (!document.body.contains(root)) {
+      recording?.stop();
       if (preview) {
         preview.destroy(); // stop the preview's rAF loop & listeners too
         preview = null;
