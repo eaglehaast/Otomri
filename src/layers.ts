@@ -10,35 +10,34 @@ export interface LayersPanel {
   element: HTMLElement;
   // Rebuild the row list from the current image order.
   refresh: (images: PlacedImage[], selectedId: number | null, expandedId: number | null,
-    editable: boolean, checkedIds: ReadonlySet<number>, playing: boolean) => void;
+    editable: boolean, checkedIds: ReadonlySet<number>, playingIds: ReadonlySet<number> | null) => void;
 }
 
 export function createLayersPanel(options: {
   onSelect: (id: number) => void;
   onToggleFrames: (id: number) => void;
   onTogglePlaybackGroup: (id: number, checked: boolean) => void;
-  onPlay: () => void;
+  onPlay: (id: number) => void;
   onPause: () => void;
+  onAddLayer: () => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
 }): LayersPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel";
 
-  const heading = document.createElement("h3");
-  heading.className = "layers-heading";
-  localize(heading, "textContent", "Layers");
+  localize(root, "aria-label", "Layers");
 
   const list = document.createElement("ul");
   list.className = "layers-list";
 
-  const playback = document.createElement("button");
-  playback.type = "button";
-  playback.className = "layer-playback";
-  playback.addEventListener("click", () => {
-    if (playback.dataset.playing === "true") options.onPause();
-    else options.onPlay();
-  });
-  root.append(heading, playback, list);
+  const addLayer = document.createElement("button");
+  addLayer.type = "button";
+  addLayer.className = "layer-add";
+  addLayer.textContent = "+";
+  localize(addLayer, "aria-label", "Add layer");
+  localize(addLayer, "title", "Add layer");
+  addLayer.addEventListener("click", options.onAddLayer);
+  root.append(list, addLayer);
 
   let dragFromIndex: number | null = null;
 
@@ -49,7 +48,7 @@ export function createLayersPanel(options: {
   };
 
   const buildRow = (img: PlacedImage, index: number, expanded: boolean,
-    editable: boolean, checked: boolean): HTMLLIElement => {
+    editable: boolean, checked: boolean, canPlay: boolean, playing: boolean): HTMLLIElement => {
     const li = document.createElement("li");
     li.className = "layer-row";
     li.draggable = true;
@@ -84,7 +83,20 @@ export function createLayersPanel(options: {
       localize(checkbox, "aria-label", "Select group: {0}", name.textContent);
       checkbox.addEventListener("click", (event) => event.stopPropagation());
       checkbox.addEventListener("change", () => options.onTogglePlaybackGroup(img.id, checkbox.checked));
-      li.prepend(checkbox);
+      const playback = document.createElement("button");
+      playback.type = "button";
+      playback.className = "layer-playback";
+      playback.dataset.playing = String(playing);
+      playback.disabled = !canPlay && !playing;
+      const label = playing ? "Pause group: {0}" : "Play group: {0}";
+      localize(playback, "aria-label", label, name.textContent);
+      localize(playback, "title", label, name.textContent);
+      playback.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (playing) options.onPause();
+        else options.onPlay(img.id);
+      });
+      li.prepend(playback, checkbox);
       const frames = document.createElement("button");
       frames.type = "button";
       frames.className = "layer-frame-button";
@@ -141,18 +153,18 @@ export function createLayersPanel(options: {
     return li;
   };
 
-  const refresh: LayersPanel["refresh"] = (images, selectedId, expandedId, editable, checkedIds, playing) => {
-    playback.hidden = !editable;
-    playback.disabled = !playing && !images.some((img) =>
-      img.anim.frames.length > 1 && (checkedIds.size ? checkedIds.has(img.id) : img.id === selectedId));
-    playback.dataset.playing = String(playing);
-    localize(playback, "aria-label", playing ? "Pause" : "Play");
-    localize(playback, "title", playing ? "Pause" : "Play checked groups or the selected group");
+  const refresh: LayersPanel["refresh"] = (images, selectedId, expandedId, editable, checkedIds, playingIds) => {
+    addLayer.hidden = !editable;
+    const multi = checkedIds.size > 1;
+    const checkedCanPlay = multi && images.some((img) => checkedIds.has(img.id) && img.anim.frames.length > 1);
     list.innerHTML = "";
     // Top of the list corresponds to the frontmost image (last in array).
     for (let i = images.length - 1; i >= 0; i--) {
       const img = images[i];
-      const li = buildRow(img, images.length - 1 - i, img.id === expandedId, editable, checkedIds.has(img.id));
+      const checked = checkedIds.has(img.id);
+      const playing = playingIds?.has(img.id) === true || (playingIds !== null && multi && checked);
+      const canPlay = playingIds === null && (multi ? checkedCanPlay : img.anim.frames.length > 1);
+      const li = buildRow(img, images.length - 1 - i, img.id === expandedId, editable, checked, canPlay, playing);
       if (images[i].id === selectedId) li.classList.add("selected");
       list.append(li);
     }

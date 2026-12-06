@@ -153,23 +153,10 @@ export function translateDisplayed(
 ): void {
   if (!animate) {
     img.pos = { x: img.pos.x + dx, y: img.pos.y + dy };
+    img.pivot = { x: img.pivot.x + dx, y: img.pivot.y + dy };
     return;
   }
   if (!key) return; // dragging requires a selected position keyframe
   key.x += dx;
   key.y += dy;
-}
-
-// Move the pivot so the rotated image stays visually in place: the pre-rotation
-// rectangle is repositioned such that the pivot lands on the requested point.
-export function setPivotKeepingDisplay(img: PlacedImage, target: Vec2, t: number, animate: boolean): void {
-  const oldPivot = displayPivot(img, t, animate);
-  const delta = { x: target.x - oldPivot.x, y: target.y - oldPivot.y };
-  img.pivot = { x: img.pivot.x + delta.x, y: img.pivot.y + delta.y };
-  // Compensate the base position so the displayed rectangle does not shift.
-  img.pos = { x: img.pos.x + delta.x, y: img.pos.y + delta.y };
-  for (const k of img.track.keyframes) {
-    k.x += delta.x;
-    k.y += delta.y;
-  }
 }

@@ -4,6 +4,7 @@ import { localize } from "./language";
 
 export function createFrameStrip(options: {
   onPreview: (id: number) => void;
+  onReorder: (from: number, to: number) => void;
   onResize: (durations: ReadonlyMap<number, number>) => void;
 }) {
   const panel = document.createElement("section");
@@ -33,6 +34,25 @@ export function createFrameStrip(options: {
   let activeId: number | undefined;
   let anchorId: number | undefined;
   const selection = new Set<number>();
+  let draggedFrame: AnimFrame | null = null;
+  let dropMarker: HTMLElement | null = null;
+
+  function clearDropMarker() {
+    dropMarker?.removeAttribute("data-drop-side");
+    dropMarker = null;
+  }
+
+  function dropPosition(event: DragEvent, clip: HTMLElement, frame: AnimFrame) {
+    if (!group || !draggedFrame) return null;
+    const from = group.anim.frames.indexOf(draggedFrame);
+    const target = group.anim.frames.indexOf(frame);
+    if (from < 0 || target < 0) return null;
+    const bounds = clip.getBoundingClientRect();
+    const after = event.clientX >= bounds.left + bounds.width / 2;
+    const insertion = target + Number(after);
+    const to = insertion - Number(from < insertion);
+    return { from, to, after };
+  }
 
   function select(frame: AnimFrame, event: MouseEvent) {
     if (!group) return;
@@ -77,6 +97,7 @@ export function createFrameStrip(options: {
     const start = document.createElement("span");
     const button = document.createElement("button");
     button.type = "button";
+    button.draggable = true;
     localize(button, "aria-label", "Show frame: {0}", `${index + 1}. ${frame.source.name}`);
     button.title = frame.source.name;
     const thumb = document.createElement("canvas");
@@ -87,6 +108,39 @@ export function createFrameStrip(options: {
     thumb.getContext("2d")?.drawImage(frame.source.element, (64 - width) / 2, (64 - height) / 2, width, height);
     button.append(thumb);
     button.addEventListener("click", (event) => select(frame, event));
+    button.addEventListener("dragstart", (event) => {
+      draggedFrame = frame;
+      clip.classList.add("is-dragging");
+      event.dataTransfer?.setData("text/plain", String(frame.id));
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+    });
+    button.addEventListener("dragend", () => {
+      draggedFrame = null;
+      clip.classList.remove("is-dragging");
+      clearDropMarker();
+    });
+    clip.addEventListener("dragover", (event) => {
+      const position = dropPosition(event, clip, frame);
+      clearDropMarker();
+      if (!position || position.from === position.to) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      clip.dataset.dropSide = position.after ? "after" : "before";
+      dropMarker = clip;
+    });
+    clip.addEventListener("dragleave", (event) => {
+      if (dropMarker === clip && !(event.relatedTarget instanceof Node && clip.contains(event.relatedTarget))) {
+        clearDropMarker();
+      }
+    });
+    clip.addEventListener("drop", (event) => {
+      const position = dropPosition(event, clip, frame);
+      clearDropMarker();
+      if (!position) return;
+      event.preventDefault();
+      draggedFrame = null;
+      if (position.from !== position.to) options.onReorder(position.from, position.to);
+    });
     const duration = document.createElement("span");
     const handle = document.createElement("button");
     handle.type = "button";
@@ -145,6 +199,8 @@ export function createFrameStrip(options: {
   function refresh(next: PlacedImage | null, previewId?: number) {
     panel.hidden = !next;
     if (next !== group) {
+      draggedFrame = null;
+      clearDropMarker();
       selection.clear();
       anchorId = undefined;
       scroll.scrollLeft = 0;

@@ -1,8 +1,8 @@
 import { localize, translate, createLanguageSwitcher } from "./language";
 import { Scene } from "./scene";
 import { Camera } from "./camera";
-import { renderScene, hitTestHandle, hitTestPivot } from "./renderer";
-import { CORNER_LIST, displayCornerPos, hitTestImage, setPivotKeepingDisplay, displayScale, translateDisplayed } from "./render";
+import { renderScene, hitTestHandle } from "./renderer";
+import { CORNER_LIST, displayCornerPos, hitTestImage, displayScale, translateDisplayed } from "./render";
 import {
   PlacedImage,
   Corner,
@@ -18,7 +18,7 @@ import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { openFramePreview } from "./preview";
 import type { PreviewHandle } from "./preview";
-import { frameAtTime, makeFrame, moveFrame, removeFrame, sequenceDurationMs } from "./frames";
+import { frameAtTime, makeFrame, moveFrame, removeFrame, sequenceDurationMs, type AnimFrame } from "./frames";
 import { downloadProject, loadProjectFromFile } from "./project";
 import type { Keyframe, RotationKey, ScaleKey, OpacityKey } from "./keyframes";
 import {
@@ -270,6 +270,7 @@ export function renderWorkspace(
 
   const placed: PlacedImage[] = [];
   let selectedId: number | null = null;
+  let editingObjectId: number | null = null;
   let expandedFramesId: number | null = null;
   let previewFrameId: number | null = null;
   let mode: Mode = "scene"; // Scene is active by default
@@ -279,6 +280,7 @@ export function renderWorkspace(
   const setMode = (next: Mode) => {
     if (preview) return; // the preview is read-only: no mode switch while open
     if (mode === next) return;
+    editingObjectId = null;
     stopGroupPlayback();
     mode = next;
     // Objects, their parameters, layer order and frame position are untouched:
@@ -294,6 +296,9 @@ export function renderWorkspace(
   const selectedImage = (): PlacedImage | null =>
     placed.find((i) => i.id === selectedId) ?? null;
 
+  const isEditingObject = () =>
+    mode === "scene" && selectedId !== null && editingObjectId === selectedId;
+
   const scenePreviewFrame = () => {
     if (mode !== "scene") return undefined;
     const frames = selectedImage()?.anim.frames;
@@ -305,10 +310,10 @@ export function renderWorkspace(
     playbackGroups.clear();
   };
 
-  const playGroups = () => {
+  const playGroups = (id: number) => {
     if (mode !== "scene" || preview || groupTimeline.playing) return;
     const groups = placed.filter((img) => img.anim.frames.length > 1 &&
-      (checkedGroups.size ? checkedGroups.has(img.id) : img.id === selectedId));
+      (checkedGroups.size > 1 ? checkedGroups.has(img.id) : img.id === id));
     if (!groups.length) return;
     if (groups.length !== playbackGroups.size || groups.some((img) => !playbackGroups.has(img.id))) {
       stopGroupPlayback();
@@ -328,6 +333,14 @@ export function renderWorkspace(
   const selectPreviewFrame = (id: number) => {
     stopGroupPlayback();
     previewFrameId = id;
+    syncUi();
+    requestDraw();
+  };
+
+  const reorderFrames = (from: number, to: number) => {
+    const img = selectedImage();
+    if (!img || from === to) return;
+    moveFrame(img.anim, from, to);
     syncUi();
     requestDraw();
   };
@@ -359,6 +372,7 @@ export function renderWorkspace(
   };
 
   const layersPanel = createLayersPanel({
+    onAddLayer: () => addImageButton.click(),
     onPlay: playGroups,
     onPause: () => {
       groupTimeline.pause();
@@ -374,6 +388,10 @@ export function renderWorkspace(
     },
     onToggleFrames: (id) => {
       expandedFramesId = expandedFramesId === id ? null : id;
+      if (expandedFramesId === null && editingObjectId === id) {
+        editingObjectId = null;
+        offsetToggle.checked = false;
+      }
       selectedId = id;
       syncUi();
       requestDraw();
@@ -416,13 +434,7 @@ export function renderWorkspace(
       syncUi();
       requestDraw();
     },
-    onReorder: (from, to) => {
-      const img = selectedImage();
-      if (!img) return;
-      moveFrame(img.anim, from, to);
-      syncUi();
-      requestDraw();
-    },
+    onReorder: reorderFrames,
     onRemove: (frameIndex) => {
       const img = selectedImage();
       if (!img || img.anim.frames.length <= 1) return;
@@ -613,7 +625,41 @@ export function renderWorkspace(
     syncUi();
   });
   groupNameLabel.append(groupNameText, groupName);
-  framesPanel.element.prepend(groupNameLabel);
+  const objectTools = document.createElement("div");
+  objectTools.className = "object-tools";
+  const numericTool = (label: string, update: (img: PlacedImage, value: number) => void) => {
+    const wrapper = document.createElement("label");
+    const text = document.createElement("span");
+    localize(text, "textContent", label);
+    const input = document.createElement("input");
+    input.type = "number";
+    input.addEventListener("change", () => {
+      const img = selectedImage();
+      if (img && isEditingObject() && input.value !== "" && Number.isFinite(input.valueAsNumber)) {
+        update(img, input.valueAsNumber);
+      }
+      syncUi();
+      requestDraw();
+    });
+    wrapper.append(text, input);
+    objectTools.append(wrapper);
+    return input;
+  };
+  const rotationInput = numericTool("Rotation (°)", (img, value) => { img.rotation = value; });
+  const opacityInput = numericTool("Opacity (%)", (img, value) => {
+    img.opacity = Math.min(100, Math.max(0, value));
+  });
+  opacityInput.min = "0";
+  opacityInput.max = "100";
+  const offsetLabel = document.createElement("label");
+  offsetLabel.className = "frame-offset-toggle";
+  const offsetToggle = document.createElement("input");
+  offsetToggle.type = "checkbox";
+  const offsetText = document.createElement("span");
+  localize(offsetText, "textContent", "Move only this frame");
+  offsetLabel.append(offsetToggle, offsetText);
+  objectTools.append(offsetLabel);
+  framesPanel.element.prepend(groupNameLabel, objectTools);
 
   sidePanels.append(layersPanel.element, framesPanel.element);
   body.append(sidePanels);
@@ -670,6 +716,20 @@ export function renderWorkspace(
     animationModeButton.classList.toggle("active", mode === "animation");
     timelineUI.element.style.display = animating ? "" : "none";
     const editingFrames = editable && selectedId !== null && selectedId === expandedFramesId;
+    if (editingObjectId !== selectedId) {
+      editingObjectId = null;
+      offsetToggle.checked = false;
+    }
+    const editingObject = isEditingObject();
+    objectTools.hidden = !editingObject;
+    if (editingObject) {
+      const img = selectedImage();
+      if (img) {
+        rotationInput.value = String(img.rotation);
+        opacityInput.value = String(img.opacity);
+        offsetLabel.hidden = img.anim.frames.length < 2;
+      }
+    }
     framesPanel.element.style.display = animating || editingFrames || (editable && selectedId === null) ? "" : "none";
     framesPanel.element.classList.toggle("scene-frames", editable);
     groupNameLabel.hidden = !editingFrames;
@@ -680,7 +740,8 @@ export function renderWorkspace(
     if ([...playbackGroups].some((id) =>
       !placed.some((img) => img.id === id && img.anim.frames.length > 1))) stopGroupPlayback();
     layersPanel.refresh(placed, mode === "camera" ? null : selectedId,
-      editingFrames ? selectedId : null, editable, checkedGroups, groupTimeline.playing);
+      editingFrames ? selectedId : null, editable, checkedGroups,
+      groupTimeline.playing ? playbackGroups : null);
     framesPanel.refresh(placed, animating || editingFrames ? selectedId : null,
       editingFrames ? scenePreviewFrame()?.id : undefined);
     frameStrip.refresh(editingFrames ? selectedImage() : null, scenePreviewFrame()?.id);
@@ -700,6 +761,7 @@ export function renderWorkspace(
   const timelineUI = createTimelineUI(timeline);
   const frameStrip = createFrameStrip({
     onPreview: selectPreviewFrame,
+    onReorder: reorderFrames,
     onResize: (durations) => {
       const img = selectedImage();
       if (mode !== "scene" || !img || img.id !== expandedFramesId) return;
@@ -742,6 +804,7 @@ export function renderWorkspace(
       timeline.setDuration(loaded.duration);
       timeline.seek(0);
       selectedId = null;
+      editingObjectId = null;
       expandedFramesId = null;
       previewFrameId = null;
       checkedGroups.clear();
@@ -757,9 +820,10 @@ export function renderWorkspace(
   });
 
   let raf = 0;
-  type DragMode = "none" | "frame" | "image" | "resize" | "key" | "pivot";
+  type DragMode = "none" | "frame" | "image" | "resize" | "key";
   let dragMode: DragMode = "none";
   let draggedImage: PlacedImage | null = null;
+  let draggedFrame: AnimFrame | undefined;
   let resizeCorner: Corner | null = null;
   let lastPointer: { x: number; y: number } | null = null;
   // The position keyframe being dragged in Animation mode (body or diamond):
@@ -806,7 +870,8 @@ export function renderWorkspace(
     camera.fit(scene, w, h);
 
     const animating = mode === "animation"; // keyframes apply only while animating
-    const selId = animating || mode === "scene" ? selectedId : null;
+    const movingImage = dragMode === "image";
+    const selId = !movingImage && (animating || isEditingObject()) ? selectedId : null;
     renderScene(
       ctx,
       scene,
@@ -820,7 +885,7 @@ export function renderWorkspace(
       animating // positional keyframes apply only while animating
     );
 
-    const frameImage = mode === "scene" && !preview ? selectedImage() : null;
+    const frameImage = isEditingObject() && !preview && !movingImage ? selectedImage() : null;
     frameSwitcher.hidden = !frameImage || frameImage.anim.frames.length < 2;
     if (frameImage && !frameSwitcher.hidden) {
       const displayed = displayImage(frameImage);
@@ -843,7 +908,7 @@ export function renderWorkspace(
     for (const el of Array.from(keyOverlay.children)) {
       if (el !== keyHandle) el.remove();
     }
-    if (img && key) {
+    if (img && key && !movingImage) {
       const ktl = camera.sceneToScreen({ x: key.x, y: key.y });
       const s = displayScale(img, timeline.currentTime, true);
       const ghost = document.createElement("div");
@@ -866,7 +931,7 @@ export function renderWorkspace(
     renderKeyMarkers();
   };
 
-  const pointerScenePos = (e: PointerEvent) => {
+  const pointerScenePos = (e: MouseEvent) => {
     const rect = canvas.getBoundingClientRect();
     return camera.screenToScene({ x: e.clientX - rect.left, y: e.clientY - rect.top });
   };
@@ -898,8 +963,25 @@ export function renderWorkspace(
     fileInput.click();
   });
 
+  const openObjectTools = (img: PlacedImage) => {
+    if (mode !== "scene" || preview) return;
+    const frame = displayedFrame(img);
+    stopGroupPlayback();
+    selectedId = expandedFramesId = editingObjectId = img.id;
+    previewFrameId = frame?.id ?? null;
+    offsetToggle.checked = false;
+    syncUi();
+    requestDraw();
+  };
+
+  canvas.addEventListener("dblclick", (event) => {
+    if (mode !== "scene" || preview) return;
+    const hit = hitTestImage(displayImages(), pointerScenePos(event), timeline.currentTime, false);
+    if (hit) openObjectTools(hit);
+  });
+
   canvas.addEventListener("pointerdown", (e) => {
-    if (!ctx || preview) return; // the preview overlay blocks editing anyway
+    if (!ctx || preview || e.button !== 0) return;
     const p = pointerScenePos(e);
     const screen = pointerScreenPos(e);
 
@@ -922,16 +1004,14 @@ export function renderWorkspace(
     const animate = mode === "animation";
     const key = animate ? selectedKey() : null;
 
-    // Priority: corner handles of the selection -> pivot dot -> image body.
+    // Priority: corner handles of the selection -> image body.
     const displayed = sel ? displayImage(sel) : null;
-    const handle = displayed ? hitTestHandle(camera, displayed, screen, timeline.currentTime, animate) : null;
+    const handle = displayed && (animate || isEditingObject())
+      ? hitTestHandle(camera, displayed, screen, timeline.currentTime, animate) : null;
     if (handle) {
       dragMode = "resize";
       draggedImage = sel;
       resizeCorner = handle;
-    } else if (displayed && mode === "scene" && hitTestPivot(camera, displayed, screen)) {
-      dragMode = "pivot";
-      draggedImage = sel;
     } else {
       const hit = hitTestImage(displayImages(), p, timeline.currentTime, animate);
       if (hit) {
@@ -943,6 +1023,14 @@ export function renderWorkspace(
         if (draggable) {
           dragMode = "image";
           draggedImage = placed.find((img) => img.id === hit.id) ?? null;
+          if (draggedImage && hit.id === editingObjectId && isEditingObject() &&
+            offsetToggle.checked && draggedImage.anim.frames.length > 1) {
+            draggedFrame = displayedFrame(draggedImage) ?? undefined;
+            if (draggedFrame) {
+              stopGroupPlayback();
+              previewFrameId = draggedFrame.id;
+            }
+          }
           draggedKey = animate ? key : null; // one mechanism: key delta or base pos delta
           selectedId = hit.id;
         } else {
@@ -974,13 +1062,15 @@ export function renderWorkspace(
       } else if (dragMode === "image" && draggedImage) {
         // Single coordinate-change mechanism for both modes: Scene moves the
         // base pos; Animation moves the captured keyframe's coordinates.
-        translateDisplayed(draggedImage, dx, dy, draggedKey, mode === "animation");
+        if (draggedFrame) {
+          draggedFrame.offsetX += dx;
+          draggedFrame.offsetY += dy;
+        } else {
+          translateDisplayed(draggedImage, dx, dy, draggedKey, mode === "animation");
+        }
         if (mode === "animation") {
           framesPanel.refresh(placed, selectedId); // sync X/Y inputs with the drag
         }
-      } else if (dragMode === "pivot" && draggedImage) {
-        // Move the rotation center without visually shifting the image.
-        setPivotKeepingDisplay(draggedImage, basePointerPosition(e), timeline.currentTime, false);
       } else if (dragMode === "resize" && draggedImage && resizeCorner) {
         resizeImagePreservingAspect(draggedImage, resizeCorner, basePointerPosition(e));
       }
@@ -998,7 +1088,8 @@ export function renderWorkspace(
       }
       const sel = selectedImage();
       // Only Scene mode reaches this branch; animation is never applied here.
-      const overHandle = sel ? hitTestHandle(camera, displayImage(sel), screen, timeline.currentTime, false) !== null : false;
+      const overHandle = sel && isEditingObject()
+        ? hitTestHandle(camera, displayImage(sel), screen, timeline.currentTime, false) !== null : false;
       canvas.classList.remove("frame-hover");
       canvas.classList.toggle("resize-hover", overHandle);
       canvas.classList.toggle(
@@ -1009,8 +1100,10 @@ export function renderWorkspace(
   });
 
   const endDrag = (e: PointerEvent) => {
+    const movedFrame = draggedFrame !== undefined;
     dragMode = "none";
     draggedImage = null;
+    draggedFrame = undefined;
     draggedKey = null;
     resizeCorner = null;
     lastPointer = null;
@@ -1018,6 +1111,8 @@ export function renderWorkspace(
     if (canvas.hasPointerCapture(e.pointerId)) {
       canvas.releasePointerCapture(e.pointerId);
     }
+    if (movedFrame) syncUi();
+    requestDraw();
   };
 
   canvas.addEventListener("pointerup", endDrag);
@@ -1202,6 +1297,13 @@ export function renderWorkspace(
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape" && isEditingObject() && !preview) {
+      editingObjectId = null;
+      offsetToggle.checked = false;
+      syncUi();
+      requestDraw();
+      return;
+    }
     if (e.key !== "Delete" && e.key !== "Backspace") return;
     if (mode !== "scene" || preview || e.defaultPrevented || e.repeat ||
       e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
