@@ -17,6 +17,7 @@ export interface ImageSource {
 export interface PlacedImage {
   id: number;
   name?: string;
+  background?: boolean;
   source: ImageSource; // shared between duplicates; never modified
   pos: Vec2; // top-left corner in scene coordinates
   width: number; // display size in scene units (scale changes this only)

@@ -6,11 +6,13 @@ export function createFrameStrip(options: {
   onPreview: (id: number) => void;
   onAddFrames: () => void;
   onToggleLoop: () => void;
+  onArrange: () => void;
   onReorder: (from: number, to: number) => void;
   onResize: (durations: ReadonlyMap<number, number>) => void;
 }) {
   const panel = document.createElement("section");
   panel.className = "frame-strip";
+  panel.tabIndex = -1;
   panel.hidden = true;
   const header = document.createElement("div");
   header.className = "frame-strip-header";
@@ -33,7 +35,27 @@ export function createFrameStrip(options: {
   const repeatText = document.createElement("span");
   localize(repeatText, "textContent", "Loop");
   repeat.append(loop, repeatText);
-  header.append(heading, add, repeat, zoom);
+  const selectAll = document.createElement("button");
+  selectAll.type = "button";
+  selectAll.className = "frame-select-all";
+  selectAll.textContent = "✓";
+  localize(selectAll, "aria-label", "Select all frames");
+  localize(selectAll, "title", "Select all frames");
+  selectAll.addEventListener("click", () => {
+    if (!group) return;
+    const first = group.anim.frames[0];
+    if (!first) return;
+    selectAll.focus({ preventScroll: true });
+    selection.clear();
+    for (const frame of group.anim.frames) selection.add(frame.id);
+    anchorId = first.id;
+    options.onPreview(activeId ?? first.id);
+  });
+  const arrange = document.createElement("button");
+  arrange.type = "button";
+  localize(arrange, "textContent", "Arrange frames");
+  arrange.addEventListener("click", options.onArrange);
+  header.append(heading, add, repeat, selectAll, arrange, zoom);
   const scroll = document.createElement("div");
   scroll.className = "frame-strip-scroll";
   const track = document.createElement("div");
@@ -118,7 +140,10 @@ export function createFrameStrip(options: {
     const height = frame.source.naturalHeight * fit;
     thumb.getContext("2d")?.drawImage(frame.source.element, (64 - width) / 2, (64 - height) / 2, width, height);
     button.append(thumb);
-    button.addEventListener("click", (event) => select(frame, event));
+    button.addEventListener("click", (event) => {
+      button.focus({ preventScroll: true });
+      select(frame, event);
+    });
     button.addEventListener("dragstart", (event) => {
       draggedFrame = frame;
       clip.classList.add("is-dragging");
@@ -207,7 +232,8 @@ export function createFrameStrip(options: {
   zoom.addEventListener("input", () => render());
 
   let frameIds: number[] = [];
-  function refresh(next: PlacedImage | null, previewId?: number) {
+  function refresh(next: PlacedImage | null, previewId?: number, arranging = false) {
+    arrange.setAttribute("aria-pressed", String(arranging));
     panel.hidden = !next;
     if (next !== group) {
       frameIds = [];
@@ -225,6 +251,7 @@ export function createFrameStrip(options: {
       return;
     }
     localize(heading, "textContent", "Frames: {0}", next.name || next.source.name);
+    arrange.disabled = next.anim.frames.length < 2;
     loop.checked = next.anim.loop;
     const ids = next.anim.frames.map((frame) => frame.id);
     if (ids.length !== frameIds.length || ids.some((id, index) => id !== frameIds[index])) {
@@ -237,5 +264,5 @@ export function createFrameStrip(options: {
     render();
   }
 
-  return { element: panel, refresh };
+  return { element: panel, refresh, selectedFrameIds: (): ReadonlySet<number> => selection };
 }

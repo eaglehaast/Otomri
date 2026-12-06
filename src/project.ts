@@ -75,6 +75,7 @@ export interface SavedTrack {
 export interface SavedObject {
   id: number;
   name?: string;
+  background?: boolean;
   z: number; // explicit layer order index (array order is also preserved)
   pos: { x: number; y: number }; // base position (Scene-mode data)
   width: number; // base display size
@@ -169,6 +170,7 @@ export function serializeProject(state: ProjectState): ProjectDocument {
   const objects: SavedObject[] = state.images.map((img, index) => ({
     id: img.id,
     name: img.name,
+    background: img.background || undefined,
     z: index, // explicit layer order (array order is bottom -> top)
     pos: { x: img.pos.x, y: img.pos.y },
     width: img.width,
@@ -454,6 +456,7 @@ export async function deserializeProject(json: string): Promise<LoadedProject> {
     images.push({
       id,
       name: typeof ro.name === "string" ? ro.name : undefined,
+      background: ro.background === true && frames.length === 1,
       source: frames[0].source, // original image = first frame's source
       pos: { x: asNumber(pos.x, `${what}.pos.x`), y: asNumber(pos.y, `${what}.pos.y`) },
       width,
