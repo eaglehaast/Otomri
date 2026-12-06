@@ -1,4 +1,9 @@
 const russian = new Map<string, string>([
+  ["Rain", "Дождь"],
+  ["Rain splashes", "Брызги дождя"],
+  ["Wind gusts", "Порывы ветра"],
+  ["Flying leaves", "Летящие листья"],
+  ["Birds in flight", "Птицы в небе"],
   ["Example scene", "Пример сцены"],
   ["Forest", "Лес"],
   ["Hunter", "Охотник"],

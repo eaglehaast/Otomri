@@ -58,6 +58,12 @@ body {
   gap: 0.45rem;
 }
 
+.demo-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 1rem;
+}
+
 .demo-menu button {
   margin-top: 0.35rem;
 }

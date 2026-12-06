@@ -61,6 +61,8 @@ export function renderMainMenu(
   localize(legend, "textContent", "Example scene");
   demo.append(legend);
   const inputs = new Map<DemoItem, HTMLInputElement>();
+  const options = document.createElement("div");
+  options.className = "demo-options";
   const launch = document.createElement("button");
   launch.className = "technique-button";
   launch.type = "button";
@@ -69,14 +71,14 @@ export function renderMainMenu(
     const item = document.createElement("label");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.checked = true;
+    checkbox.checked = id === "forest" || id === "hunter" || id === "dog";
     checkbox.addEventListener("change", () => {
       launch.disabled = ![...inputs.values()].some((input) => input.checked);
     });
     const text = document.createElement("span");
     localize(text, "textContent", label);
     item.append(checkbox, text);
-    demo.append(item);
+    options.append(item);
     inputs.set(id, checkbox);
   }
   launch.addEventListener("click", () => {
@@ -84,7 +86,7 @@ export function renderMainMenu(
     if (selected.size) void open(techniques[0].label, selected);
   });
   status.hidden = true;
-  demo.append(launch, status);
+  demo.append(options, launch, status);
   root.append(createLanguageSwitcher(), title, heading, list, demo);
   return root;
 }
