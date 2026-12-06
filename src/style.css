@@ -238,15 +238,6 @@ body {
   overflow: hidden;
 }
 
-.layers-heading {
-  margin: 0;
-  font-size: 0.85rem;
-  font-weight: 500;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
 .layers-list {
   list-style: none;
   margin: 0;
@@ -284,6 +275,7 @@ button.layer-name {
 }
 
 .layer-frame-button,
+.layer-add,
 .layer-playback,
 .frame-switcher button,
 .frame-thumbnail-button,
@@ -297,18 +289,43 @@ button.layer-name {
 }
 
 .layer-frame-button,
+.layer-add,
 .layer-playback,
 .frame-switcher button,
 .frame-thumbnail-button {
   cursor: pointer;
 }
 
-.layer-playback:not([hidden]) {
+.layer-playback {
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  margin-bottom: 0.5rem;
+  flex: none;
+  width: 1.65rem;
+  height: 1.65rem;
+  padding: 0;
+}
+
+.layer-add {
+  align-self: flex-start;
+  min-width: 2rem;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.layer-row:has(.layer-playback) {
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr);
+  gap: 0.25rem 0.4rem;
+}
+
+.layer-row:has(.layer-playback) .layer-thumb {
+  width: 1.7rem;
+  height: 1.7rem;
+}
+
+.layer-row:has(.layer-playback) .layer-name {
+  grid-row: 2;
+  grid-column: 3 / -1;
 }
 
 .layer-playback::before {
@@ -352,6 +369,31 @@ button.layer-name {
 
 .group-name input {
   width: 100%;
+}
+
+.object-tools:not([hidden]) {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.object-tools label:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.object-tools input[type="number"] {
+  width: 4.5rem;
+  min-width: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
 }
 
 .scene-frames .frame-tracks {
@@ -496,8 +538,26 @@ button.layer-name {
   border: 1px solid var(--border);
   background: var(--bg);
   color: inherit;
-  cursor: pointer;
+  cursor: grab;
   overflow: hidden;
+}
+
+.frame-clip.is-dragging > button:first-of-type {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.frame-clip[data-drop-side]::after {
+  content: "";
+  position: absolute;
+  inset: 1rem auto 1rem 0;
+  width: 3px;
+  background: #7fb3ff;
+  pointer-events: none;
+}
+
+.frame-clip[data-drop-side="after"]::after {
+  inset-inline: auto 0;
 }
 
 .frame-clip canvas {
