@@ -20,8 +20,6 @@ export function createLayersPanel(options: {
   onPlay: () => void;
   onPause: () => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
-  onSetRotation: (degrees: number) => void;
-  onSetOpacity: (percent: number) => void;
 }): LayersPanel {
   const root = document.createElement("aside");
   root.className = "layers-panel";
@@ -33,88 +31,14 @@ export function createLayersPanel(options: {
   const list = document.createElement("ul");
   list.className = "layers-list";
 
-  // Rotation property editor for the selected object (Scene mode only).
-  const props = document.createElement("div");
-  props.className = "layer-props";
-
-  const rotLabel = document.createElement("label");
-  rotLabel.className = "prop-label";
-  localize(rotLabel, "textContent", "Rotation");
-
-  const rotInput = document.createElement("input");
-  rotInput.type = "number";
-  rotInput.className = "rotation-input";
-  rotInput.step = "1";
-  localize(rotInput, "title", "Rotation angle in degrees");
-  rotInput.disabled = true;
-
-  const resetRot = document.createElement("button");
-  resetRot.type = "button";
-  resetRot.className = "rotation-reset";
-  resetRot.textContent = "0°";
-  localize(resetRot, "title", "Reset rotation");
-  resetRot.disabled = true;
-
-  rotInput.addEventListener("change", () => {
-    options.onSetRotation(Number(rotInput.value) || 0);
-  });
-  rotInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") rotInput.blur();
-  });
-  resetRot.addEventListener("click", () => options.onSetRotation(0));
-
-  // Opacity property editor for the selected object (Scene mode only).
-  // Base parameter: 0..100 percent, default 100. Independent of keyframes —
-  // in Animation mode the opacity track overrides it while animating.
-  const opLabel = document.createElement("label");
-  opLabel.className = "prop-label";
-  localize(opLabel, "textContent", "Opacity");
-
-  const opInput = document.createElement("input");
-  opInput.type = "number";
-  opInput.className = "rotation-input opacity-input";
-  opInput.min = "0";
-  opInput.max = "100";
-  opInput.step = "1";
-  localize(opInput, "title", "Opacity in percent (0..100)");
-  opInput.disabled = true;
-
-  const resetOp = document.createElement("button");
-  resetOp.type = "button";
-  resetOp.className = "rotation-reset";
-  resetOp.textContent = "100%";
-  localize(resetOp, "title", "Reset opacity to 100%");
-  resetOp.disabled = true;
-
-  const clampPercent = (v: number): number => Math.min(Math.max(v, 0), 100);
-
-  opInput.addEventListener("change", () => {
-    const v = parseFloat(opInput.value);
-    if (!Number.isFinite(v)) {
-      opInput.value = "100";
-      options.onSetOpacity(100);
-      return;
-    }
-    options.onSetOpacity(clampPercent(v));
-  });
-  opInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") opInput.blur();
-  });
-  resetOp.addEventListener("click", () => options.onSetOpacity(100));
-
-  props.append(rotLabel, rotInput, resetRot, opLabel, opInput, resetOp);
-  const playback = document.createElement("div");
+  const playback = document.createElement("button");
+  playback.type = "button";
   playback.className = "layer-playback";
-  const play = document.createElement("button");
-  const pause = document.createElement("button");
-  play.type = pause.type = "button";
-  localize(play, "textContent", "Play");
-  localize(pause, "textContent", "Pause");
-  localize(play, "title", "Play checked groups or the selected group");
-  play.addEventListener("click", options.onPlay);
-  pause.addEventListener("click", options.onPause);
-  playback.append(play, pause);
-  root.append(heading, playback, list, props);
+  playback.addEventListener("click", () => {
+    if (playback.dataset.playing === "true") options.onPause();
+    else options.onPlay();
+  });
+  root.append(heading, playback, list);
 
   let dragFromIndex: number | null = null;
 
@@ -157,8 +81,7 @@ export function createLayersPanel(options: {
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = checked;
-      checkbox.disabled = img.anim.frames.length < 2;
-      localize(checkbox, "aria-label", "Include in playback: {0}", name.textContent);
+      localize(checkbox, "aria-label", "Select group: {0}", name.textContent);
       checkbox.addEventListener("click", (event) => event.stopPropagation());
       checkbox.addEventListener("change", () => options.onTogglePlaybackGroup(img.id, checkbox.checked));
       li.prepend(checkbox);
@@ -220,9 +143,11 @@ export function createLayersPanel(options: {
 
   const refresh: LayersPanel["refresh"] = (images, selectedId, expandedId, editable, checkedIds, playing) => {
     playback.hidden = !editable;
-    play.disabled = playing || !images.some((img) =>
-      img.anim.frames.length > 1 && (checkedIds.has(img.id) || img.id === selectedId));
-    pause.disabled = !playing;
+    playback.disabled = !playing && !images.some((img) =>
+      img.anim.frames.length > 1 && (checkedIds.size ? checkedIds.has(img.id) : img.id === selectedId));
+    playback.dataset.playing = String(playing);
+    localize(playback, "aria-label", playing ? "Pause" : "Play");
+    localize(playback, "title", playing ? "Pause" : "Play checked groups or the selected group");
     list.innerHTML = "";
     // Top of the list corresponds to the frontmost image (last in array).
     for (let i = images.length - 1; i >= 0; i--) {
@@ -230,20 +155,6 @@ export function createLayersPanel(options: {
       const li = buildRow(img, images.length - 1 - i, img.id === expandedId, editable, checkedIds.has(img.id));
       if (images[i].id === selectedId) li.classList.add("selected");
       list.append(li);
-    }
-    // Rotation editor reflects the selection (disabled when nothing is picked).
-    // Never write back while the user is typing into the field.
-    const sel = editable ? images.find((img) => img.id === selectedId) ?? null : null;
-    rotInput.disabled = !sel;
-    resetRot.disabled = !sel;
-    if (document.activeElement !== rotInput) {
-      rotInput.value = sel ? String(Math.round(sel.rotation)) : "0";
-    }
-    // Opacity editor: same rule as rotation (Scene-mode base parameter).
-    opInput.disabled = !sel;
-    resetOp.disabled = !sel;
-    if (document.activeElement !== opInput) {
-      opInput.value = sel ? String(Math.round(sel.opacity)) : "100";
     }
   };
 
