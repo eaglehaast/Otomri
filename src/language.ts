@@ -1,4 +1,9 @@
 const russian = new Map<string, string>([
+  ["Frames: {0}", "Кадры: {0}"],
+  ["{0} ms", "{0} мс"],
+  ["Frame timeline zoom", "Масштаб ленты кадров"],
+  ["Shift: select a range · Ctrl/⌘: select frames", "Shift — диапазон · Ctrl/⌘ — отдельные кадры"],
+  ["Resize frame {0}", "Изменить длительность кадра {0}"],
   ["Add frames to create a group, or select an existing layer.", "Добавьте кадры, чтобы создать группу, или выберите существующий слой."],
   ["Select group: {0}", "Отметить группу: {0}"],
   ["Play checked groups or the selected group", "Проиграть отмеченные группы или выбранную группу"],

@@ -13,6 +13,7 @@ import {
 } from "./images";
 import { createLayersPanel } from "./layers";
 import { createFramesPanel } from "./frames-ui";
+import { createFrameStrip } from "./frame-strip";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { openFramePreview } from "./preview";
@@ -682,6 +683,7 @@ export function renderWorkspace(
       editingFrames ? selectedId : null, editable, checkedGroups, groupTimeline.playing);
     framesPanel.refresh(placed, animating || editingFrames ? selectedId : null,
       editingFrames ? scenePreviewFrame()?.id : undefined);
+    frameStrip.refresh(editingFrames ? selectedImage() : null, scenePreviewFrame()?.id);
     framesPanel.setSelectedKey(selectedKeyId);
     framesPanel.setCameraData(animating && selectedId === null ? {
       positionKeys: scene.cameraTrack.keyframes,
@@ -696,7 +698,21 @@ export function renderWorkspace(
 
   // Timeline strip lives below the canvas, visible in Animation mode only.
   const timelineUI = createTimelineUI(timeline);
-  canvasColumn.append(timelineUI.element);
+  const frameStrip = createFrameStrip({
+    onPreview: selectPreviewFrame,
+    onResize: (durations) => {
+      const img = selectedImage();
+      if (mode !== "scene" || !img || img.id !== expandedFramesId) return;
+      if (playbackGroups.has(img.id)) stopGroupPlayback();
+      for (const frame of img.anim.frames) {
+        const duration = durations.get(frame.id);
+        if (duration !== undefined) frame.durationMs = duration;
+      }
+      syncUi();
+      requestDraw();
+    },
+  });
+  canvasColumn.append(frameStrip.element, timelineUI.element);
 
   duplicateButton.addEventListener("click", () => {
     const img = selectedImage();
