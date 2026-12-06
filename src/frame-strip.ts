@@ -4,6 +4,8 @@ import { localize } from "./language";
 
 export function createFrameStrip(options: {
   onPreview: (id: number) => void;
+  onAddFrames: () => void;
+  onToggleLoop: () => void;
   onReorder: (from: number, to: number) => void;
   onResize: (durations: ReadonlyMap<number, number>) => void;
 }) {
@@ -20,9 +22,18 @@ export function createFrameStrip(options: {
   zoom.step = "0.1";
   zoom.value = "0.6";
   localize(zoom, "aria-label", "Frame timeline zoom");
-  const help = document.createElement("span");
-  localize(help, "textContent", "Shift: select a range · Ctrl/⌘: select frames");
-  header.append(heading, help, zoom);
+  const add = document.createElement("button");
+  add.type = "button";
+  localize(add, "textContent", "Add Frame");
+  add.addEventListener("click", options.onAddFrames);
+  const repeat = document.createElement("label");
+  const loop = document.createElement("input");
+  loop.type = "checkbox";
+  loop.addEventListener("change", options.onToggleLoop);
+  const repeatText = document.createElement("span");
+  localize(repeatText, "textContent", "Loop");
+  repeat.append(loop, repeatText);
+  header.append(heading, add, repeat, zoom);
   const scroll = document.createElement("div");
   scroll.className = "frame-strip-scroll";
   const track = document.createElement("div");
@@ -199,6 +210,7 @@ export function createFrameStrip(options: {
   function refresh(next: PlacedImage | null, previewId?: number) {
     panel.hidden = !next;
     if (next !== group) {
+      frameIds = [];
       draggedFrame = null;
       clearDropMarker();
       selection.clear();
@@ -213,6 +225,7 @@ export function createFrameStrip(options: {
       return;
     }
     localize(heading, "textContent", "Frames: {0}", next.name || next.source.name);
+    loop.checked = next.anim.loop;
     const ids = next.anim.frames.map((frame) => frame.id);
     if (ids.length !== frameIds.length || ids.some((id, index) => id !== frameIds[index])) {
       frameIds = ids;

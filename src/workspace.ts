@@ -14,6 +14,7 @@ import {
 import { createLayersPanel } from "./layers";
 import { createFramesPanel } from "./frames-ui";
 import { createFrameStrip } from "./frame-strip";
+import { copyImageState, copySceneState, createHistory } from "./history";
 import { Timeline } from "./timeline";
 import { createTimelineUI } from "./timeline-ui";
 import { openFramePreview } from "./preview";
@@ -61,14 +62,7 @@ export function renderWorkspace(
   localize(backButton, "textContent", "← Main Menu");
   backButton.addEventListener("click", onBackToMenu);
 
-  const title = document.createElement("h2");
-  title.className = "workspace-title";
-  localize(title, "textContent", technique);
-
-  const addImageButton = document.createElement("button");
-  addImageButton.className = "add-image-button";
-  addImageButton.type = "button";
-  localize(addImageButton, "textContent", "Add Image");
+  localize(root, "aria-label", technique);
 
   const fileInput = document.createElement("input");
   fileInput.type = "file";
@@ -87,7 +81,7 @@ export function renderWorkspace(
     }
   };
 
-  let importRequest: { kind: "images" } | { kind: "frames"; target: PlacedImage | null } | null = null;
+  let importRequest: { target: PlacedImage | null } | null = null;
   fileInput.addEventListener("cancel", () => { importRequest = null; });
 
   fileInput.addEventListener("change", async () => {
@@ -100,33 +94,20 @@ export function renderWorkspace(
     const images = await loadFiles(files);
     if (!images?.length) return;
 
-    if (request.kind === "frames") {
-      if (request.target && !placed.includes(request.target)) return;
-      const target = request.target ?? images[0];
-      const addedFrames = (request.target ? images : images.slice(1))
-        .map((image) => makeFrame(image.source));
-      target.anim.frames.push(...addedFrames);
-      if (!request.target) {
-        const startCount = placed.length;
-        placed.push(target);
-        placeNewImages(placed, scene, startCount);
-        selectedId = target.id;
-        expandedFramesId = target.id;
-      }
-      if (mode === "scene" && selectedId === target.id) {
-        stopGroupPlayback();
-        previewFrameId = request.target ? addedFrames[0].id : target.anim.frames[0].id;
-      }
-      syncUi();
-      requestDraw();
-      return;
+    if (request.target && !placed.includes(request.target)) return;
+    const target = request.target ?? images[0];
+    const addedFrames = (request.target ? images : images.slice(1))
+      .map((image) => makeFrame(image.source));
+    target.anim.frames.push(...addedFrames);
+    if (!request.target) {
+      const startCount = placed.length;
+      placed.push(target);
+      placeNewImages(placed, scene, startCount);
+      selectedId = target.id;
     }
-
-    const startCount = placed.length;
-    placed.push(...images);
-    placeNewImages(placed, scene, startCount);
-    if (images.length > 0) {
-      selectedId = images[images.length - 1].id;
+    if (mode === "scene" && selectedId === target.id) {
+      stopGroupPlayback();
+      previewFrameId = request.target ? addedFrames[0].id : target.anim.frames[0].id;
     }
     syncUi();
     requestDraw();
@@ -168,38 +149,39 @@ export function renderWorkspace(
   projectFileInput.accept = "application/json,.json";
   projectFileInput.className = "hidden-file-input";
 
-  // Mode switcher: Scene (image editing) / Camera (frame positioning).
-  const modeGroup = document.createElement("div");
-  modeGroup.className = "mode-switch";
-  modeGroup.setAttribute("role", "group");
-  localize(modeGroup, "aria-label", "Workspace mode");
-
-  const sceneModeButton = document.createElement("button");
-  sceneModeButton.type = "button";
-  sceneModeButton.className = "mode-button";
-  localize(sceneModeButton, "textContent", "Scene");
-
-  const cameraModeButton = document.createElement("button");
-  cameraModeButton.type = "button";
-  cameraModeButton.className = "mode-button";
-  localize(cameraModeButton, "textContent", "Camera");
-
-  const animationModeButton = document.createElement("button");
-  animationModeButton.type = "button";
-  animationModeButton.className = "mode-button";
-  localize(animationModeButton, "textContent", "Animation");
-
-  modeGroup.append(sceneModeButton, cameraModeButton, animationModeButton);
-
+  const shortcuts = document.createElement("details");
+  shortcuts.className = "shortcut-help";
+  const helpButton = document.createElement("summary");
+  helpButton.textContent = "?";
+  localize(helpButton, "aria-label", "Keyboard shortcuts");
+  localize(helpButton, "title", "Keyboard shortcuts");
+  const helpList = document.createElement("dl");
+  for (const [keys, label] of [
+    ["⌘Z / Ctrl+Z", "Undo"],
+    ["⌘⇧Z / Ctrl+Shift+Z / Ctrl+Y", "Redo"],
+    ["⌘D / Ctrl+D", "Duplicate"],
+    ["⌘S / Ctrl+S", "Save Project"],
+    ["⌘O / Ctrl+O", "Load Project"],
+    ["Space", "Play or pause"],
+    ["1 / 2 / 3", "Scene / Camera / Animation"],
+    ["P", "Preview"],
+    ["↕", "Scene zoom at pointer"],
+    ["0", "Reset scene zoom"],
+    ["Shift / Ctrl / ⌘", "Shift: select a range · Ctrl/⌘: select frames"],
+    ["⌫ / Delete", "Delete selected groups"],
+    ["Esc", "Close tools or preview"],
+    ["?", "Keyboard shortcuts"],
+  ]) {
+    const key = document.createElement("dt");
+    key.textContent = keys;
+    const description = document.createElement("dd");
+    localize(description, "textContent", label);
+    helpList.append(key, description);
+  }
+  shortcuts.append(helpButton, helpList);
   header.append(
     backButton,
-    title,
-    modeGroup,
-    addImageButton,
-    duplicateButton,
-    saveProjectButton,
-    loadProjectButton,
-    previewButton,
+    shortcuts,
     createLanguageSwitcher(),
     projectFileInput,
     fileInput
@@ -262,6 +244,8 @@ export function renderWorkspace(
   // Project loading rebuilds it entirely, so the workspace holds it via `let`.
   let scene = new Scene(3840, 3840, 1080, 1920);
   const camera = new Camera();
+  let sceneZoom = 1;
+  let sceneOffset = { x: 0, y: 0 };
   const timeline = new Timeline(); // shared playback clock (camera/objects/effects)
   const groupTimeline = new Timeline();
   const checkedGroups = new Set<number>();
@@ -269,13 +253,30 @@ export function renderWorkspace(
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
   const placed: PlacedImage[] = [];
+  const history = createHistory<{
+    scene: Scene;
+    images: PlacedImage[];
+    duration: number;
+    loop: boolean;
+    selectedId: number | null;
+  }>();
+  let restoringHistory = false;
   let selectedId: number | null = null;
   let editingObjectId: number | null = null;
-  let expandedFramesId: number | null = null;
   let previewFrameId: number | null = null;
   let mode: Mode = "scene"; // Scene is active by default
   // Active clean frame preview overlay (see the Preview button handling below).
   let preview: PreviewHandle | null = null;
+
+  const recordEdit = () => {
+    if (restoringHistory || dragMode !== "none" || draggedTimelineKey) return;
+    const { duration, loop } = timeline;
+    const key = JSON.stringify([scene, placed, duration, loop],
+      (field, value) => field === "source" ? undefined : value);
+    history.record(key, () => ({
+      scene: copySceneState(scene), images: placed.map(copyImageState), duration, loop, selectedId,
+    }));
+  };
 
   const setMode = (next: Mode) => {
     if (preview) return; // the preview is read-only: no mode switch while open
@@ -288,10 +289,6 @@ export function renderWorkspace(
     syncUi();
     requestDraw();
   };
-
-  sceneModeButton.addEventListener("click", () => setMode("scene"));
-  cameraModeButton.addEventListener("click", () => setMode("camera"));
-  animationModeButton.addEventListener("click", () => setMode("animation"));
 
   const selectedImage = (): PlacedImage | null =>
     placed.find((i) => i.id === selectedId) ?? null;
@@ -337,8 +334,7 @@ export function renderWorkspace(
     requestDraw();
   };
 
-  const reorderFrames = (from: number, to: number) => {
-    const img = selectedImage();
+  const reorderFrames = (from: number, to: number, img = selectedImage()) => {
     if (!img || from === to) return;
     moveFrame(img.anim, from, to);
     syncUi();
@@ -372,7 +368,10 @@ export function renderWorkspace(
   };
 
   const layersPanel = createLayersPanel({
-    onAddLayer: () => addImageButton.click(),
+    onAddLayer: () => {
+      importRequest = { target: null };
+      fileInput.click();
+    },
     onPlay: playGroups,
     onPause: () => {
       groupTimeline.pause();
@@ -383,16 +382,6 @@ export function renderWorkspace(
       if (checked) checkedGroups.add(id);
       else checkedGroups.delete(id);
       stopGroupPlayback();
-      syncUi();
-      requestDraw();
-    },
-    onToggleFrames: (id) => {
-      expandedFramesId = expandedFramesId === id ? null : id;
-      if (expandedFramesId === null && editingObjectId === id) {
-        editingObjectId = null;
-        offsetToggle.checked = false;
-      }
-      selectedId = id;
       syncUi();
       requestDraw();
     },
@@ -413,7 +402,7 @@ export function renderWorkspace(
   const framesPanel = createFramesPanel({
     onPreviewFrame: selectPreviewFrame,
     onAddFrame: () => {
-      importRequest = { kind: "frames", target: selectedImage() };
+      importRequest = { target: selectedImage() };
       fileInput.click(); // reuse the existing import mechanism
     },
     onSetDuration: (frameIndex, ms) => {
@@ -620,7 +609,7 @@ export function renderWorkspace(
   groupName.type = "text";
   groupName.addEventListener("change", () => {
     const img = selectedImage();
-    if (!img || img.id !== expandedFramesId) return;
+    if (!img || !isEditingObject()) return;
     img.name = groupName.value.trim() || undefined;
     syncUi();
   });
@@ -659,9 +648,10 @@ export function renderWorkspace(
   localize(offsetText, "textContent", "Move only this frame");
   offsetLabel.append(offsetToggle, offsetText);
   objectTools.append(offsetLabel);
-  framesPanel.element.prepend(groupNameLabel, objectTools);
-
-  sidePanels.append(layersPanel.element, framesPanel.element);
+  const inspector = document.createElement("aside");
+  inspector.className = "object-inspector";
+  inspector.append(groupNameLabel, objectTools);
+  sidePanels.append(layersPanel.element, inspector);
   body.append(sidePanels);
 
   // --- Clean frame preview (Preview button) --------------------------------
@@ -707,20 +697,17 @@ export function renderWorkspace(
 
   // Single point of truth for selection/mode-dependent UI (buttons + list highlight).
   const syncUi = () => {
+    recordEdit();
     const animating = mode === "animation";
     const editable = mode === "scene";
     duplicateButton.disabled = !editable || selectedImage() === null;
-    addImageButton.disabled = !editable;
-    sceneModeButton.classList.toggle("active", mode === "scene");
-    cameraModeButton.classList.toggle("active", mode === "camera");
-    animationModeButton.classList.toggle("active", mode === "animation");
-    timelineUI.element.style.display = animating ? "" : "none";
-    const editingFrames = editable && selectedId !== null && selectedId === expandedFramesId;
+    animationTools.hidden = !animating;
     if (editingObjectId !== selectedId) {
       editingObjectId = null;
       offsetToggle.checked = false;
     }
     const editingObject = isEditingObject();
+    inspector.hidden = !editingObject;
     objectTools.hidden = !editingObject;
     if (editingObject) {
       const img = selectedImage();
@@ -730,21 +717,17 @@ export function renderWorkspace(
         offsetLabel.hidden = img.anim.frames.length < 2;
       }
     }
-    framesPanel.element.style.display = animating || editingFrames || (editable && selectedId === null) ? "" : "none";
-    framesPanel.element.classList.toggle("scene-frames", editable);
-    groupNameLabel.hidden = !editingFrames;
-    if (editingFrames && document.activeElement !== groupName) {
+    if (editingObject && document.activeElement !== groupName) {
       const img = selectedImage();
       groupName.value = img?.name || img?.source.name || "";
     }
     if ([...playbackGroups].some((id) =>
       !placed.some((img) => img.id === id && img.anim.frames.length > 1))) stopGroupPlayback();
     layersPanel.refresh(placed, mode === "camera" ? null : selectedId,
-      editingFrames ? selectedId : null, editable, checkedGroups,
+      editable, checkedGroups,
       groupTimeline.playing ? playbackGroups : null);
-    framesPanel.refresh(placed, animating || editingFrames ? selectedId : null,
-      editingFrames ? scenePreviewFrame()?.id : undefined);
-    frameStrip.refresh(editingFrames ? selectedImage() : null, scenePreviewFrame()?.id);
+    if (animating) framesPanel.refresh(placed, selectedId);
+    refreshFrameTracks();
     framesPanel.setSelectedKey(selectedKeyId);
     framesPanel.setCameraData(animating && selectedId === null ? {
       positionKeys: scene.cameraTrack.keyframes,
@@ -759,22 +742,71 @@ export function renderWorkspace(
 
   // Timeline strip lives below the canvas, visible in Animation mode only.
   const timelineUI = createTimelineUI(timeline);
-  const frameStrip = createFrameStrip({
-    onPreview: selectPreviewFrame,
-    onReorder: reorderFrames,
-    onResize: (durations) => {
-      const img = selectedImage();
-      if (mode !== "scene" || !img || img.id !== expandedFramesId) return;
-      if (playbackGroups.has(img.id)) stopGroupPlayback();
-      for (const frame of img.anim.frames) {
-        const duration = durations.get(frame.id);
-        if (duration !== undefined) frame.durationMs = duration;
+  const timelineDock = document.createElement("section");
+  timelineDock.className = "timeline-dock";
+  localize(timelineDock, "aria-label", "Timeline");
+  const trackList = document.createElement("div");
+  trackList.className = "frame-track-list";
+  const animationTools = document.createElement("div");
+  animationTools.className = "animation-tools";
+  animationTools.append(timelineUI.element, framesPanel.element);
+  timelineDock.append(trackList, animationTools);
+  root.append(timelineDock);
+
+  const frameStrips = new Map<number, ReturnType<typeof createFrameStrip>>();
+  function refreshFrameTracks() {
+    trackList.hidden = mode !== "scene";
+    if (mode !== "scene") return;
+    const ids = new Set(placed.map((img) => img.id));
+    for (const [id, strip] of frameStrips) {
+      if (ids.has(id)) continue;
+      strip.element.remove();
+      frameStrips.delete(id);
+    }
+    for (const [index, img] of [...placed].reverse().entries()) {
+      const current = () => placed.find((item) => item.id === img.id);
+      let strip = frameStrips.get(img.id);
+      if (!strip) {
+        strip = createFrameStrip({
+          onPreview: (id) => {
+            selectedId = img.id;
+            selectPreviewFrame(id);
+          },
+          onAddFrames: () => {
+            const target = current();
+            if (!target) return;
+            importRequest = { target };
+            fileInput.click();
+          },
+          onToggleLoop: () => {
+            const target = current();
+            if (!target) return;
+            if (playbackGroups.has(target.id)) stopGroupPlayback();
+            target.anim.loop = !target.anim.loop;
+            syncUi();
+            requestDraw();
+          },
+          onReorder: (from, to) => reorderFrames(from, to, current() ?? null),
+          onResize: (durations) => {
+            const target = current();
+            if (!target) return;
+            if (playbackGroups.has(target.id)) stopGroupPlayback();
+            for (const frame of target.anim.frames) {
+              const duration = durations.get(frame.id);
+              if (duration !== undefined) frame.durationMs = duration;
+            }
+            syncUi();
+            requestDraw();
+          },
+        });
+        frameStrips.set(img.id, strip);
       }
-      syncUi();
-      requestDraw();
-    },
-  });
-  canvasColumn.append(frameStrip.element, timelineUI.element);
+      if (trackList.children[index] !== strip.element) {
+        trackList.insertBefore(strip.element, trackList.children[index] ?? null);
+      }
+      strip.refresh(img, img.id === selectedId ? scenePreviewFrame()?.id : undefined);
+    }
+  }
 
   duplicateButton.addEventListener("click", () => {
     const img = selectedImage();
@@ -801,11 +833,15 @@ export function renderWorkspace(
       scene = loaded.scene;
       placed.length = 0;
       placed.push(...loaded.images);
-      timeline.setDuration(loaded.duration);
-      timeline.seek(0);
+      restoringHistory = true;
+      try {
+        timeline.stop();
+        timeline.setDuration(loaded.duration);
+      } finally {
+        restoringHistory = false;
+      }
       selectedId = null;
       editingObjectId = null;
-      expandedFramesId = null;
       previewFrameId = null;
       checkedGroups.clear();
       stopGroupPlayback();
@@ -850,7 +886,14 @@ export function renderWorkspace(
     }
   };
 
+  let lastDuration = timeline.duration;
+  let lastLoop = timeline.loop;
   const unsubscribeTimeline = timeline.subscribe(() => {
+    if (timeline.duration !== lastDuration || timeline.loop !== lastLoop) {
+      lastDuration = timeline.duration;
+      lastLoop = timeline.loop;
+      recordEdit();
+    }
     if (mode === "animation") requestDraw();
   });
 
@@ -868,6 +911,10 @@ export function renderWorkspace(
     canvas.style.height = `${h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     camera.fit(scene, w, h);
+    const origin = camera.sceneToScreen({ x: 0, y: 0 });
+    camera.setTransform(camera.getScale() * sceneZoom,
+      w / 2 + (origin.x - w / 2) * sceneZoom + sceneOffset.x,
+      h / 2 + (origin.y - h / 2) * sceneZoom + sceneOffset.y);
 
     const animating = mode === "animation"; // keyframes apply only while animating
     const movingImage = dragMode === "image";
@@ -941,6 +988,23 @@ export function renderWorkspace(
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
+  viewport.addEventListener("wheel", (event) => {
+    if (preview || dragMode !== "none") return;
+    event.preventDefault();
+    const bounds = viewport.getBoundingClientRect();
+    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bounds.height : 1;
+    const zoom = Math.max(0.5, Math.min(12, sceneZoom * Math.exp(-event.deltaY * units * 0.002)));
+    const ratio = zoom / sceneZoom;
+    const x = event.clientX - bounds.left - bounds.width / 2;
+    const y = event.clientY - bounds.top - bounds.height / 2;
+    sceneOffset = {
+      x: x + (sceneOffset.x - x) * ratio,
+      y: y + (sceneOffset.y - y) * ratio,
+    };
+    sceneZoom = zoom;
+    requestDraw();
+  }, { passive: false });
+
   const basePointerPosition = (event: PointerEvent) => {
     const point = pointerScenePos(event);
     const frame = draggedImage && mode === "scene" ? displayedFrame(draggedImage) : undefined;
@@ -958,16 +1022,11 @@ export function renderWorkspace(
     return Math.hypot(dx, dy);
   };
 
-  addImageButton.addEventListener("click", () => {
-    importRequest = { kind: "images" };
-    fileInput.click();
-  });
-
   const openObjectTools = (img: PlacedImage) => {
     if (mode !== "scene" || preview) return;
     const frame = displayedFrame(img);
     stopGroupPlayback();
-    selectedId = expandedFramesId = editingObjectId = img.id;
+    selectedId = editingObjectId = img.id;
     previewFrameId = frame?.id ?? null;
     offsetToggle.checked = false;
     syncUi();
@@ -1112,6 +1171,7 @@ export function renderWorkspace(
       canvas.releasePointerCapture(e.pointerId);
     }
     if (movedFrame) syncUi();
+    else recordEdit();
     requestDraw();
   };
 
@@ -1156,6 +1216,7 @@ export function renderWorkspace(
     if (keyHandle.hasPointerCapture(e.pointerId)) {
       keyHandle.releasePointerCapture(e.pointerId);
     }
+    recordEdit();
   };
   keyHandle.addEventListener("pointerup", endKeyDrag);
   keyHandle.addEventListener("pointercancel", endKeyDrag);
@@ -1228,6 +1289,7 @@ export function renderWorkspace(
     if (timelineTrackEl?.hasPointerCapture(e.pointerId)) {
       timelineTrackEl.releasePointerCapture(e.pointerId);
     }
+    recordEdit();
   };
 
   const bindTimelineTrack = () => {
@@ -1296,7 +1358,43 @@ export function renderWorkspace(
     }
   };
 
+  const restoreEdit = (redo: boolean) => {
+    if (dragMode !== "none" || draggedTimelineKey) return;
+    const snapshot = history.step(redo);
+    if (!snapshot) return;
+    restoringHistory = true;
+    try {
+      stopGroupPlayback();
+      timeline.pause();
+      scene = copySceneState(snapshot.scene);
+      placed.length = 0;
+      placed.push(...snapshot.images.map(copyImageState));
+      timeline.setDuration(snapshot.duration);
+      timeline.setLoop(snapshot.loop);
+      const exists = (id: number | null) => placed.some((image) => image.id === id);
+      if (!exists(selectedId)) selectedId = snapshot.selectedId;
+      if (!exists(editingObjectId)) editingObjectId = null;
+      if (!selectedImage()?.anim.frames.some((frame) => frame.id === previewFrameId)) previewFrameId = null;
+      selectedKeyId = selectedCameraKeyId = null;
+      for (const id of checkedGroups) if (!exists(id)) checkedGroups.delete(id);
+      offsetToggle.checked = false;
+      syncUi();
+      requestDraw();
+    } finally {
+      restoringHistory = false;
+    }
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.repeat || e.isComposing) return;
+    if (e.key === "Escape" && shortcuts.open) {
+      shortcuts.open = false;
+      return;
+    }
+    if (e.key === "Escape" && preview) {
+      closePreview();
+      return;
+    }
     if (e.key === "Escape" && isEditingObject() && !preview) {
       editingObjectId = null;
       offsetToggle.checked = false;
@@ -1304,12 +1402,67 @@ export function renderWorkspace(
       requestDraw();
       return;
     }
-    if (e.key !== "Delete" && e.key !== "Backspace") return;
-    if (mode !== "scene" || preview || e.defaultPrevented || e.repeat ||
-      e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.target;
-    if (target instanceof HTMLElement && (target.isContentEditable ||
-      target.matches("input:not([type=checkbox]), textarea, select"))) return;
+    const editingText = target instanceof HTMLElement && (target.isContentEditable ||
+      target.matches("input:not([type=checkbox]), textarea, select"));
+    const command = (e.ctrlKey || e.metaKey) && !e.altKey;
+    if (command && !preview) {
+      if (e.code === "KeyS" && !e.shiftKey) {
+        e.preventDefault();
+        saveProjectButton.click();
+      } else if (e.code === "KeyO" && !e.shiftKey) {
+        e.preventDefault();
+        loadProjectButton.click();
+      } else if (!editingText && (e.code === "KeyZ" || (e.ctrlKey && e.code === "KeyY"))) {
+        e.preventDefault();
+        restoreEdit(e.shiftKey || e.code === "KeyY");
+      } else if (!editingText && e.code === "KeyD" && !e.shiftKey && !duplicateButton.disabled) {
+        e.preventDefault();
+        duplicateButton.click();
+      }
+      return;
+    }
+    if (editingText || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!preview && (e.key === "1" || e.key === "2" || e.key === "3")) {
+      setMode(e.key === "1" ? "scene" : e.key === "2" ? "camera" : "animation");
+      return;
+    }
+    if (!preview && e.key === "0") {
+      sceneZoom = 1;
+      sceneOffset = { x: 0, y: 0 };
+      requestDraw();
+      return;
+    }
+    if (e.code === "KeyP") {
+      previewButton.click();
+      return;
+    }
+    if (e.key === "?" && !preview) {
+      e.preventDefault();
+      shortcuts.open = !shortcuts.open;
+      return;
+    }
+    if (e.code === "Space" && !(target instanceof HTMLElement && target.closest("button, summary, input, a"))) {
+      if (preview || mode === "animation") {
+        e.preventDefault();
+        if (timeline.playing) timeline.pause();
+        else timeline.play();
+      } else if (mode === "scene") {
+        if (groupTimeline.playing) {
+          e.preventDefault();
+          groupTimeline.pause();
+          syncUi();
+          requestDraw();
+        } else {
+          const id = selectedId ?? checkedGroups.values().next().value;
+          if (id === undefined || id === null) return;
+          e.preventDefault();
+          playGroups(id);
+        }
+      }
+      return;
+    }
+    if ((e.key !== "Delete" && e.key !== "Backspace") || mode !== "scene" || preview) return;
 
     const ids = checkedGroups.size ? checkedGroups : new Set(selectedId === null ? [] : [selectedId]);
     if (!ids.size) return;
@@ -1322,7 +1475,6 @@ export function renderWorkspace(
       selectedKeyId = null;
       previewFrameId = null;
     }
-    if (expandedFramesId !== null && ids.has(expandedFramesId)) expandedFramesId = null;
     checkedGroups.clear();
     syncUi();
     requestDraw();

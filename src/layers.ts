@@ -9,13 +9,12 @@ import type { PlacedImage } from "./images";
 export interface LayersPanel {
   element: HTMLElement;
   // Rebuild the row list from the current image order.
-  refresh: (images: PlacedImage[], selectedId: number | null, expandedId: number | null,
+  refresh: (images: PlacedImage[], selectedId: number | null,
     editable: boolean, checkedIds: ReadonlySet<number>, playingIds: ReadonlySet<number> | null) => void;
 }
 
 export function createLayersPanel(options: {
   onSelect: (id: number) => void;
-  onToggleFrames: (id: number) => void;
   onTogglePlaybackGroup: (id: number, checked: boolean) => void;
   onPlay: (id: number) => void;
   onPause: () => void;
@@ -33,9 +32,7 @@ export function createLayersPanel(options: {
   const addLayer = document.createElement("button");
   addLayer.type = "button";
   addLayer.className = "layer-add";
-  addLayer.textContent = "+";
-  localize(addLayer, "aria-label", "Add layer");
-  localize(addLayer, "title", "Add layer");
+  localize(addLayer, "textContent", "+ Add sprite or sequence");
   addLayer.addEventListener("click", options.onAddLayer);
   root.append(list, addLayer);
 
@@ -47,7 +44,7 @@ export function createLayersPanel(options: {
     }
   };
 
-  const buildRow = (img: PlacedImage, index: number, expanded: boolean,
+  const buildRow = (img: PlacedImage, index: number,
     editable: boolean, checked: boolean, canPlay: boolean, playing: boolean): HTMLLIElement => {
     const li = document.createElement("li");
     li.className = "layer-row";
@@ -97,16 +94,6 @@ export function createLayersPanel(options: {
         else options.onPlay(img.id);
       });
       li.prepend(playback, checkbox);
-      const frames = document.createElement("button");
-      frames.type = "button";
-      frames.className = "layer-frame-button";
-      localize(frames, "textContent", "Frames ({0})", img.anim.frames.length);
-      frames.setAttribute("aria-expanded", String(expanded));
-      frames.addEventListener("click", (event) => {
-        event.stopPropagation();
-        options.onToggleFrames(img.id);
-      });
-      li.append(frames);
     }
 
     li.addEventListener("dragstart", (e) => {
@@ -153,7 +140,7 @@ export function createLayersPanel(options: {
     return li;
   };
 
-  const refresh: LayersPanel["refresh"] = (images, selectedId, expandedId, editable, checkedIds, playingIds) => {
+  const refresh: LayersPanel["refresh"] = (images, selectedId, editable, checkedIds, playingIds) => {
     addLayer.hidden = !editable;
     const multi = checkedIds.size > 1;
     const checkedCanPlay = multi && images.some((img) => checkedIds.has(img.id) && img.anim.frames.length > 1);
@@ -164,7 +151,7 @@ export function createLayersPanel(options: {
       const checked = checkedIds.has(img.id);
       const playing = playingIds?.has(img.id) === true || (playingIds !== null && multi && checked);
       const canPlay = playingIds === null && (multi ? checkedCanPlay : img.anim.frames.length > 1);
-      const li = buildRow(img, images.length - 1 - i, img.id === expandedId, editable, checked, canPlay, playing);
+      const li = buildRow(img, images.length - 1 - i, editable, checked, canPlay, playing);
       if (images[i].id === selectedId) li.classList.add("selected");
       list.append(li);
     }
