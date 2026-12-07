@@ -187,16 +187,14 @@ export function renderWorkspace(
   recordButton.type = "button";
   recordButton.className = "record-button";
   localize(recordButton, "textContent", "Record");
-  const cameraButton = document.createElement("button");
-  cameraButton.type = "button";
-  cameraButton.className = "capture-camera-button";
-  localize(cameraButton, "textContent", "Camera");
-  localize(cameraButton, "title", "Toggle recording camera");
+  const scenePlayButton = document.createElement("button");
+  scenePlayButton.type = "button";
+  scenePlayButton.className = "scene-play-button";
   header.append(
     backButton,
     shortcuts,
     recordButton,
-    cameraButton,
+    scenePlayButton,
     createLanguageSwitcher(),
     projectFileInput,
     fileInput
@@ -257,12 +255,17 @@ export function renderWorkspace(
 
   // Scene is mutable only in its frame parameters; width/height are readonly.
   // Project loading rebuilds it entirely, so the workspace holds it via `let`.
-  let scene = initial?.scene ?? new Scene(3840, 3840, 1080, 1920);
+  let scene = initial?.scene ?? new Scene(3840, 3840, 3840, 3840);
   const camera = new Camera();
   let sceneZoom = 1;
   let sceneOffset = { x: 0, y: 0 };
   const timeline = new Timeline(); // shared playback clock (camera/objects/effects)
   const captureClock = new Timeline();
+  const masterClock = new Timeline();
+  let masterActive = false;
+  const cameraTime = () => masterActive ? masterClock.currentTime : captureClock.currentTime;
+  const sceneTime = () => masterActive ? masterClock.currentTime : timeline.currentTime;
+  const sceneAnimating = () => masterActive || mode === "animation";
   const previewCamera = new Camera();
   let cameraDraft: { x: number; y: number; zoom: number } | null = null;
   let resizingCamera = false;
@@ -289,7 +292,6 @@ export function renderWorkspace(
   const finishRecording = () => {
     recording = null;
     recordButton.disabled = false;
-    cameraButton.disabled = false;
     recordButton.setAttribute("aria-pressed", "false");
     localize(recordButton, "textContent", "Record");
   };
@@ -308,7 +310,6 @@ export function renderWorkspace(
         finishRecording();
         downloadVideo(video);
       }, onError);
-      cameraButton.disabled = true;
       recordButton.setAttribute("aria-pressed", "true");
       localize(recordButton, "textContent", "Stop and save recording");
       requestDraw();
@@ -318,23 +319,43 @@ export function renderWorkspace(
   });
 
   const cameraPose = () => cameraDraft ?? {
-    ...displayFrameCenter(scene, captureClock.currentTime, true),
-    zoom: displayCameraZoom(scene, captureClock.currentTime, true),
+    ...displayFrameCenter(scene, cameraTime(), true),
+    zoom: displayCameraZoom(scene, cameraTime(), true),
   };
 
   const captureFrame = (): FrameRect => {
-    if (!cameraDraft) return displayFrameRect(scene, captureClock.currentTime, true);
+    if (!cameraDraft || masterActive) return displayFrameRect(scene, cameraTime(), true);
     const w = scene.frameWidth * cameraDraft.zoom;
     const h = scene.frameHeight * cameraDraft.zoom;
     return { x: cameraDraft.x - w / 2, y: cameraDraft.y - h / 2, w, h };
   };
 
-  cameraButton.addEventListener("click", () => {
-    scene.cameraEnabled = !scene.cameraEnabled;
-    if (!scene.cameraEnabled) captureClock.pause();
-    syncUi();
+  scenePlayButton.addEventListener("click", () => {
+    if (preview) return;
+    if (masterClock.playing) {
+      masterClock.pause();
+    } else {
+      const start = cameraTime();
+      masterClock.setDuration(cameraDuration(cameraTimes()));
+      masterClock.seek(start);
+      masterActive = true;
+      cameraDraft = null;
+      captureClock.pause();
+      timeline.pause();
+      stopGroupPlayback();
+      masterClock.play();
+    }
     requestDraw();
   });
+
+  const leaveMasterPlayback = () => {
+    if (!masterActive) return;
+    const time = masterClock.currentTime;
+    masterClock.stop();
+    masterActive = false;
+    captureClock.setDuration(cameraDuration(cameraTimes()));
+    captureClock.seek(time);
+  };
 
   const recordEdit = () => {
     if (restoringHistory || dragMode !== "none" || draggedTimelineKey) return;
@@ -349,6 +370,7 @@ export function renderWorkspace(
   const setMode = (next: Mode) => {
     if (preview) return; // the preview is read-only: no mode switch while open
     if (mode === next) return;
+    leaveMasterPlayback();
     editingObjectId = null;
     stopGroupPlayback();
     mode = next;
@@ -379,6 +401,7 @@ export function renderWorkspace(
 
   const playGroups = (id: number) => {
     if (mode !== "scene" || preview) return;
+    leaveMasterPlayback();
     const groups = placed.filter((img) => img.anim.frames.length > 1 &&
       (checkedGroups.size > 1 ? checkedGroups.has(img.id) : img.id === id));
     if (!groups.length) return;
@@ -411,6 +434,7 @@ export function renderWorkspace(
   };
 
   const selectPreviewFrame = (id: number) => {
+    leaveMasterPlayback();
     if (selectedId !== null) groupPlayback.delete(selectedId);
     previewFrameId = id;
     syncUi();
@@ -435,7 +459,7 @@ export function renderWorkspace(
     };
   };
 
-  const displayImages = () => mode === "scene" ? placed.map(displayImage) : placed;
+  const displayImages = () => mode === "scene" && !masterActive ? placed.map(displayImage) : placed;
 
   // Selected position keyframe of the currently selected object (Animation mode).
   let selectedKeyId: number | null = null;
@@ -867,16 +891,24 @@ export function renderWorkspace(
     ...scene.cameraTrack.keyframes.map((key) => key.time),
     ...scene.cameraZoomTrack.keys.map((key) => key.time),
   ])].sort((first, second) => first - second);
-  const cameraDuration = (keys: number[]) => Math.max(timeline.duration, ...keys);
+  const cameraDuration = (keys: number[]) => placed.reduce((duration, image) =>
+    Math.max(duration, sequenceDurationMs(image.anim) / 1000), Math.max(timeline.duration, ...keys));
   const cameraStrip = createCameraStrip({
     seek: (time) => {
-      captureClock.pause();
-      captureClock.setDuration(cameraDuration(cameraTimes()));
-      captureClock.seek(time);
+      const clock = masterActive ? masterClock : captureClock;
+      clock.pause();
+      clock.setDuration(cameraDuration(cameraTimes()));
+      clock.seek(time);
       cameraDraft = null;
       requestDraw();
     },
     togglePlayback: () => {
+      if (masterClock.playing) {
+        masterClock.pause();
+        requestDraw();
+        return;
+      }
+      leaveMasterPlayback();
       if (captureClock.playing) captureClock.pause();
       else {
         const keys = cameraTimes();
@@ -888,7 +920,7 @@ export function renderWorkspace(
       requestDraw();
     },
     addKey: () => {
-      const time = captureClock.currentTime;
+      const time = cameraTime();
       const pose = cameraPose();
       const position = addCameraPositionKeyframe(scene.cameraTrack, scene.frameCenter, time);
       const zoom = addCameraZoomKeyframe(scene.cameraZoomTrack, time);
@@ -900,7 +932,7 @@ export function renderWorkspace(
       requestDraw();
     },
     removeKey: () => {
-      const time = captureClock.currentTime;
+      const time = cameraTime();
       const position = scene.cameraTrack.keyframes.find((key) => Math.abs(key.time - time) < 0.0001);
       const zoom = scene.cameraZoomTrack.keys.find((key) => Math.abs(key.time - time) < 0.0001);
       if (position) removeCameraPositionKeyframe(scene.cameraTrack, position.id);
@@ -1007,6 +1039,7 @@ export function renderWorkspace(
       // Success path: full replacement of the composition happens here, after
       // all data (including embedded images) has been validated & decoded.
       scene = loaded.scene;
+      leaveMasterPlayback();
       captureClock.stop();
       cameraDraft = null;
       placed.length = 0;
@@ -1040,7 +1073,7 @@ export function renderWorkspace(
   });
 
   let raf = 0;
-  type DragMode = "none" | "frame" | "capture-frame" | "image" | "resize" | "key";
+  type DragMode = "none" | "capture-frame" | "image" | "resize" | "key";
   let dragMode: DragMode = "none";
   let draggedImage: PlacedImage | null = null;
   let draggedFrame: AnimFrame | undefined;
@@ -1062,6 +1095,7 @@ export function renderWorkspace(
     raf = 0;
     timeline.tick(now);
     captureClock.tick(now);
+    masterClock.tick(now);
     let groupEnded = false;
     for (const clock of groupPlayback.values()) {
       if (!clock.playing) continue;
@@ -1070,10 +1104,9 @@ export function renderWorkspace(
     }
     if (groupEnded) syncUi();
     draw();
-    recording?.draw(scene, displayImages(), timeline.currentTime, mode === "animation", now,
-      scene.cameraEnabled ? captureFrame() : undefined);
-    if (timeline.playing || captureClock.playing || activePlaybackIds().size || recording) {
-      raf = requestAnimationFrame(drawFrame);
+    recording?.draw(scene, displayImages(), sceneTime(), sceneAnimating(), now, captureFrame());
+    if (timeline.playing || captureClock.playing || masterClock.playing || activePlaybackIds().size || recording) {
+      requestDraw();
     }
   };
 
@@ -1107,40 +1140,46 @@ export function renderWorkspace(
       w / 2 + (origin.x - w / 2) * sceneZoom + sceneOffset.x,
       h / 2 + (origin.y - h / 2) * sceneZoom + sceneOffset.y);
     const keys = cameraTimes();
-    cameraStrip.refresh(scene.cameraEnabled, captureClock.playing, captureClock.currentTime,
-      cameraDuration(keys), keys);
-    cameraButton.setAttribute("aria-pressed", String(scene.cameraEnabled));
+    cameraStrip.refresh(masterActive ? masterClock.playing : captureClock.playing,
+      cameraTime(), cameraDuration(keys), keys);
+    const playing = String(masterClock.playing);
+    if (scenePlayButton.dataset.playing !== playing) {
+      scenePlayButton.dataset.playing = playing;
+      scenePlayButton.textContent = masterClock.playing ? "❚❚" : "▶";
+      const label = masterClock.playing ? "Pause scene" : "Play scene";
+      localize(scenePlayButton, "aria-label", label);
+      localize(scenePlayButton, "title", label);
+    }
 
-    const animating = mode === "animation"; // keyframes apply only while animating
+    const animating = sceneAnimating();
     const movingImage = dragMode === "image";
-    const selId = !movingImage && (animating || isEditingObject()) ? selectedId : null;
+    const selId = !masterActive && !movingImage && (animating || isEditingObject()) ? selectedId : null;
+    const images = displayImages();
     renderScene(
       ctx,
       scene,
       camera,
       w,
       h,
-      displayImages(),
+      images,
       selId,
-      mode !== "scene" && !scene.cameraEnabled,
-      timeline.currentTime, // shared clock drives per-object frame selection
-      animating // positional keyframes apply only while animating
+      false,
+      sceneTime(),
+      animating
     );
-    if (scene.cameraEnabled) {
-      drawCaptureGuide(w, h);
-      if (cameraStripCtx) {
-        const frame = captureFrame();
-        const scale = Math.min(360 / frame.w, 200 / frame.h);
-        const width = Math.max(1, Math.round(frame.w * scale));
-        const height = Math.max(1, Math.round(frame.h * scale));
-        if (cameraStrip.canvas.width !== width) cameraStrip.canvas.width = width;
-        if (cameraStrip.canvas.height !== height) cameraStrip.canvas.height = height;
-        renderFramedScene(cameraStripCtx, scene, previewCamera, displayImages(), frame,
-          width, height, timeline.currentTime, animating);
-      }
+    drawCaptureGuide(w, h);
+    if (cameraStripCtx) {
+      const frame = captureFrame();
+      const scale = Math.min(360 / frame.w, 200 / frame.h);
+      const width = Math.max(1, Math.round(frame.w * scale));
+      const height = Math.max(1, Math.round(frame.h * scale));
+      if (cameraStrip.canvas.width !== width) cameraStrip.canvas.width = width;
+      if (cameraStrip.canvas.height !== height) cameraStrip.canvas.height = height;
+      renderFramedScene(cameraStripCtx, scene, previewCamera, images, frame,
+        width, height, sceneTime(), animating);
     }
 
-    const frameImage = isEditingObject() && !preview && !movingImage && !selectedImage()?.hidden ? selectedImage() : null;
+    const frameImage = !masterActive && isEditingObject() && !preview && !movingImage && !selectedImage()?.hidden ? selectedImage() : null;
     frameSwitcher.hidden = !frameImage || frameImage.anim.frames.length < 2;
     if (frameImage && !frameSwitcher.hidden) {
       const displayed = displayImage(frameImage);
@@ -1157,8 +1196,8 @@ export function renderWorkspace(
     }
 
     // Selected keyframe: ghost outline at its stored coordinates + draggable diamond.
-    const img = animating ? selectedImage() : null;
-    const key = animating ? selectedKey() : null;
+    const img = mode === "animation" && !masterActive ? selectedImage() : null;
+    const key = img ? selectedKey() : null;
     const scale = camera.getScale();
     for (const el of Array.from(keyOverlay.children)) {
       if (el !== keyHandle) el.remove();
@@ -1219,17 +1258,6 @@ export function renderWorkspace(
     return { x: point.x - (frame?.offsetX ?? 0), y: point.y - (frame?.offsetY ?? 0) };
   };
 
-  // Distance in screen px from a point to the frame border.
-  const distanceToFrameBorder = (screen: { x: number; y: number }): number => {
-    const r = scene.frameRect();
-    const tl = camera.sceneToScreen({ x: r.x, y: r.y });
-    const fw = r.w * camera.getScale();
-    const fh = r.h * camera.getScale();
-    const dx = Math.max(tl.x - screen.x, 0, screen.x - (tl.x + fw));
-    const dy = Math.max(tl.y - screen.y, 0, screen.y - (tl.y + fh));
-    return Math.hypot(dx, dy);
-  };
-
   const cameraBounds = () => {
     const frame = captureFrame();
     const topLeft = camera.sceneToScreen(frame);
@@ -1238,7 +1266,6 @@ export function renderWorkspace(
   };
 
   const captureHandle = (screen: { x: number; y: number }) => {
-    if (!scene.cameraEnabled) return null;
     const { topLeft, bottomRight } = cameraBounds();
     const edges = [
       Math.abs(screen.x - topLeft.x), Math.abs(screen.x - bottomRight.x),
@@ -1274,6 +1301,7 @@ export function renderWorkspace(
 
   const openObjectTools = (img: PlacedImage) => {
     if (mode !== "scene" || preview) return;
+    leaveMasterPlayback();
     const frame = displayedFrame(img);
     groupPlayback.delete(img.id);
     selectedId = editingObjectId = img.id;
@@ -1284,7 +1312,7 @@ export function renderWorkspace(
   };
 
   canvas.addEventListener("dblclick", (event) => {
-    if (mode !== "scene" || preview) return;
+    if (mode !== "scene" || preview || masterClock.playing) return;
     const hit = hitTestImage(displayImages(), pointerScenePos(event), timeline.currentTime, false);
     if (hit) openObjectTools(hit);
   });
@@ -1296,6 +1324,7 @@ export function renderWorkspace(
 
     const cameraHandle = captureHandle(screen);
     if (cameraHandle) {
+      leaveMasterPlayback();
       captureClock.pause();
       cameraDraft = cameraPose();
       resizingCamera = cameraHandle === "resize";
@@ -1307,17 +1336,8 @@ export function renderWorkspace(
       return;
     }
 
-    if (mode === "camera") {
-      // Camera mode: only the frame moves; images are not selectable.
-      if (!scene.cameraEnabled && distanceToFrameBorder(screen) <= FRAME_EDGE_HIT) {
-        dragMode = "frame";
-        lastPointer = { x: e.clientX, y: e.clientY };
-        canvas.setPointerCapture(e.pointerId);
-        canvas.classList.add("frame-dragging");
-        requestDraw();
-      }
-      return;
-    }
+    if (mode === "camera" || masterClock.playing) return;
+    leaveMasterPlayback();
 
     const sel = selectedImage();
 
@@ -1379,9 +1399,7 @@ export function renderWorkspace(
       const scale = camera.getScale();
       const dx = (e.clientX - lastPointer.x) / scale;
       const dy = (e.clientY - lastPointer.y) / scale;
-      if (dragMode === "frame") {
-        scene.moveFrameBy(dx, dy);
-      } else if (dragMode === "capture-frame" && cameraDraft) {
+      if (dragMode === "capture-frame" && cameraDraft) {
         if (resizingCamera) {
           const point = pointerScenePos(e);
           const zoom = Math.max(
@@ -1420,11 +1438,8 @@ export function renderWorkspace(
         canvas.classList.remove("image-hover");
         return;
       }
-      if (mode !== "scene") {
-        // Camera / Animation modes: only the frame border reacts to the pointer.
-        const nearBorder = !scene.cameraEnabled && distanceToFrameBorder(screen) <= FRAME_EDGE_HIT;
-        canvas.classList.remove("resize-hover", "image-hover");
-        canvas.classList.toggle("frame-hover", nearBorder);
+      if (mode !== "scene" || masterActive) {
+        canvas.classList.remove("resize-hover", "image-hover", "frame-hover");
         return;
       }
       const sel = selectedImage();
@@ -1650,6 +1665,7 @@ export function renderWorkspace(
       stopGroupPlayback();
       timeline.pause();
       scene = copySceneState(snapshot.scene);
+      leaveMasterPlayback();
       captureClock.stop();
       cameraDraft = null;
       placed.length = 0;
