@@ -1,4 +1,10 @@
 const russian = new Map<string, string>([
+  ["Camera view", "Что попадёт в запись"],
+  ["Drag the yellow frame on the scene. Set a key to save this view.", "Двигай жёлтую рамку за край, меняй приближение за угол. «Добавить ключ» запоминает этот вид."],
+  ["Camera time", "Время камеры"],
+  ["Toggle recording camera", "Показать или убрать рамку записи"],
+  ["Show group: {0}", "Показать группу: {0}"],
+  ["Hide group: {0}", "Скрыть группу: {0}"],
   ["Rain", "Дождь"],
   ["Rain splashes", "Брызги дождя"],
   ["Wind gusts", "Порывы ветра"],

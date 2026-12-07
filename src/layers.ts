@@ -20,6 +20,7 @@ export function createLayersPanel(options: {
   onPause: (id: number) => void;
   onAddLayer: () => void;
   onToggleBackground: () => void;
+  onToggleVisibility: (id: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
 }): LayersPanel {
   const root = document.createElement("aside");
@@ -76,6 +77,20 @@ export function createLayersPanel(options: {
     name.title = name.textContent;
 
     li.append(thumb, name);
+
+    const visibility = document.createElement("button");
+    visibility.type = "button";
+    visibility.className = "layer-visibility";
+    const label = img.hidden ? "Show group: {0}" : "Hide group: {0}";
+    localize(visibility, "aria-label", label, name.textContent);
+    localize(visibility, "title", label, name.textContent);
+    visibility.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>${img.hidden ? '<path d="M4 20 20 4"/>' : ""}</svg>`;
+    visibility.addEventListener("click", (event) => {
+      event.stopPropagation();
+      options.onToggleVisibility(img.id);
+    });
+    li.classList.toggle("layer-hidden", !!img.hidden);
+    li.prepend(visibility);
 
     li.addEventListener("click", () => options.onSelect(img.id));
     if (editable && !img.background) {

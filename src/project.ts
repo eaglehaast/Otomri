@@ -76,6 +76,7 @@ export interface SavedObject {
   id: number;
   name?: string;
   background?: boolean;
+  hidden?: boolean;
   z: number; // explicit layer order index (array order is also preserved)
   pos: { x: number; y: number }; // base position (Scene-mode data)
   width: number; // base display size
@@ -102,6 +103,7 @@ export interface ProjectDocument {
     frameCenter: { x: number; y: number };
   };
   camera: {
+    enabled?: boolean;
     zoom: number; // current screen-px per scene-unit
     panX: number; // screen-space offsets produced by fitting the viewport
     panY: number;
@@ -171,6 +173,7 @@ export function serializeProject(state: ProjectState): ProjectDocument {
     id: img.id,
     name: img.name,
     background: img.background || undefined,
+    hidden: img.hidden || undefined,
     z: index, // explicit layer order (array order is bottom -> top)
     pos: { x: img.pos.x, y: img.pos.y },
     width: img.width,
@@ -225,6 +228,7 @@ export function serializeProject(state: ProjectState): ProjectDocument {
       frameCenter: { x: state.scene.frameCenter.x, y: state.scene.frameCenter.y },
     },
     camera: {
+      enabled: state.scene.cameraEnabled,
       zoom,
       // Screen-space centering offsets recomputable from zoom + viewport; kept
       // for fidelity of the saved view (not transient interaction state).
@@ -457,6 +461,7 @@ export async function deserializeProject(json: string): Promise<LoadedProject> {
       id,
       name: typeof ro.name === "string" ? ro.name : undefined,
       background: ro.background === true && frames.length === 1,
+      hidden: ro.hidden === true || undefined,
       source: frames[0].source, // original image = first frame's source
       pos: { x: asNumber(pos.x, `${what}.pos.x`), y: asNumber(pos.y, `${what}.pos.y`) },
       width,
@@ -473,6 +478,7 @@ export async function deserializeProject(json: string): Promise<LoadedProject> {
   }
 
   const scene = new Scene(sceneWidth, sceneHeight, frameWidth, frameHeight);
+  scene.cameraEnabled = cameraObj.enabled === true;
   scene.frameCenter = {
     x: asNumber(frameCenter.x, "sizes.frameCenter.x"),
     y: asNumber(frameCenter.y, "sizes.frameCenter.y"),

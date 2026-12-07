@@ -360,7 +360,8 @@ button.layer-name {
   font-size: 0.75rem;
 }
 
-.record-button {
+.record-button,
+.capture-camera-button {
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -369,6 +370,91 @@ button.layer-name {
   font: inherit;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.capture-camera-button[aria-pressed="true"] {
+  border-color: #ffcf74;
+  color: #ffcf74;
+}
+
+.camera-strip:not([hidden]) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(7rem, 13rem);
+  align-items: start;
+  gap: 0.65rem;
+  padding: 0.35rem 0.65rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.camera-strip-main,
+.camera-strip-preview {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.camera-strip-help,
+.camera-strip-preview span {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.camera-strip-preview canvas {
+  display: block;
+  width: 100%;
+  height: 4.8rem;
+  object-fit: contain;
+  background: #000;
+  border-radius: 4px;
+}
+
+.camera-strip-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.camera-strip-controls button {
+  min-width: 1.8rem;
+}
+
+.camera-strip-controls output {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.camera-ruler {
+  display: grid;
+  gap: 0.25rem;
+  padding-inline: 0.65rem;
+}
+
+.camera-ruler input {
+  width: 100%;
+  margin: 0;
+  accent-color: #ffcf74;
+}
+
+.camera-markers {
+  position: relative;
+  height: 0.7rem;
+  border-top: 1px solid var(--border);
+}
+
+.camera-markers button {
+  position: absolute;
+  width: 0.65rem;
+  height: 0.65rem;
+  padding: 0;
+  border: 0;
+  transform: translateX(-50%) rotate(45deg);
+  background: #ffcf74;
+  cursor: pointer;
 }
 
 .record-button[aria-pressed="true"] {
@@ -434,7 +520,7 @@ button.layer-name {
 
 .layer-row:has(.layer-playback) {
   display: grid;
-  grid-template-columns: auto auto auto minmax(0, 1fr);
+  grid-template-columns: auto auto auto auto minmax(0, 1fr);
   gap: 0.25rem 0.4rem;
 }
 
@@ -444,7 +530,31 @@ button.layer-name {
 }
 
 .layer-row:has(.layer-playback) .layer-name {
-  grid-column: 4;
+  grid-column: 5;
+}
+
+.layer-visibility {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.65rem;
+  height: 1.65rem;
+  padding: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.layer-visibility svg {
+  width: 100%;
+}
+
+.layer-hidden .layer-visibility,
+.layer-hidden .layer-name,
+.layer-hidden .layer-thumb {
+  opacity: 0.55;
 }
 
 .object-inspector:not([hidden]) {
