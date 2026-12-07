@@ -12,8 +12,8 @@ export function recordScene(
   onError: () => void,
 ) {
   const canvas = document.createElement("canvas");
-  const width = scene.cameraEnabled ? scene.frameWidth : scene.width;
-  const height = scene.cameraEnabled ? scene.frameHeight : scene.height;
+  const width = scene.frameWidth;
+  const height = scene.frameHeight;
   const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
   canvas.width = Math.max(2, Math.round(width * scale / 2) * 2);
   canvas.height = Math.max(2, Math.round(height * scale / 2) * 2);

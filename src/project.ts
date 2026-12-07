@@ -103,7 +103,6 @@ export interface ProjectDocument {
     frameCenter: { x: number; y: number };
   };
   camera: {
-    enabled?: boolean;
     zoom: number; // current screen-px per scene-unit
     panX: number; // screen-space offsets produced by fitting the viewport
     panY: number;
@@ -228,7 +227,6 @@ export function serializeProject(state: ProjectState): ProjectDocument {
       frameCenter: { x: state.scene.frameCenter.x, y: state.scene.frameCenter.y },
     },
     camera: {
-      enabled: state.scene.cameraEnabled,
       zoom,
       // Screen-space centering offsets recomputable from zoom + viewport; kept
       // for fidelity of the saved view (not transient interaction state).
@@ -478,7 +476,6 @@ export async function deserializeProject(json: string): Promise<LoadedProject> {
   }
 
   const scene = new Scene(sceneWidth, sceneHeight, frameWidth, frameHeight);
-  scene.cameraEnabled = cameraObj.enabled === true;
   scene.frameCenter = {
     x: asNumber(frameCenter.x, "sizes.frameCenter.x"),
     y: asNumber(frameCenter.y, "sizes.frameCenter.y"),

@@ -361,7 +361,7 @@ button.layer-name {
 }
 
 .record-button,
-.capture-camera-button {
+.scene-play-button {
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -372,9 +372,8 @@ button.layer-name {
   white-space: nowrap;
 }
 
-.capture-camera-button[aria-pressed="true"] {
-  border-color: #ffcf74;
-  color: #ffcf74;
+.scene-play-button {
+  min-width: 2.1rem;
 }
 
 .camera-strip:not([hidden]) {

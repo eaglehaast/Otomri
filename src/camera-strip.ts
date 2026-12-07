@@ -8,7 +8,6 @@ export function createCameraStrip(actions: {
 }) {
   const element = document.createElement("section");
   element.className = "camera-strip";
-  element.hidden = true;
   const heading = document.createElement("strong");
   localize(heading, "textContent", "Camera");
   const button = (label: string, action: () => void) => {
@@ -53,9 +52,7 @@ export function createCameraStrip(actions: {
   element.append(controls, preview);
   let markerKey = "";
 
-  function refresh(enabled: boolean, playing: boolean, position: number, duration: number, keys: number[]) {
-    element.hidden = !enabled;
-    if (!enabled) return;
+  function refresh(playing: boolean, position: number, duration: number, keys: number[]) {
     seek.max = String(duration);
     seek.value = String(position);
     const readout = position.toFixed(2);
@@ -63,7 +60,7 @@ export function createCameraStrip(actions: {
       time.dataset.value = readout;
       localize(time, "textContent", "{0}s", readout);
     }
-    play.disabled = keys.length < 2;
+    play.disabled = !playing && keys.length < 2;
     if (play.dataset.playing !== String(playing)) {
       play.dataset.playing = String(playing);
       play.textContent = playing ? "❚❚" : "▶";
