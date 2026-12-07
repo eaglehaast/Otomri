@@ -2,6 +2,7 @@
 // Uses only Scene + Camera; placed images are passed in as plain data.
 
 import { Scene } from "./scene";
+import type { FrameRect } from "./scene";
 import { Camera } from "./camera";
 import type { PlacedImage } from "./images";
 import { frameAtTime } from "./frames";
@@ -76,6 +77,7 @@ export function renderScene(
   ctx.rect(origin.x, origin.y, sw, sh);
   ctx.clip();
   for (const img of images) {
+    if (img.hidden) continue;
     // Resolve the frame active at the shared scene time; objects with a single
     // frame (no animation) always render their original image. Positional
     // keyframes shift the object only while animating (Animation mode).
@@ -137,7 +139,7 @@ export function renderScene(
 
   // Selection: rotated bounding box with four corner markers
   // (drawn above the dim layer). Same geometry as rendering / hit-testing.
-  const selected = chrome.selection ? images.find((i) => i.id === selectedId) : undefined;
+  const selected = chrome.selection ? images.find((i) => i.id === selectedId && !i.hidden) : undefined;
   if (selected) {
     const r = displayRect(selected, time, animate);
     const tl = camera.sceneToScreen(r);
@@ -192,6 +194,40 @@ export function hitTestHandle(
 // the displayed frame rect includes the camera keyframe tracks: the preview
 // window stays fixed at the frame size while its contents pan/zoom according
 // to the animated camera center and zoom.
+export function renderFramedScene(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  camera: Camera,
+  images: PlacedImage[],
+  frame: FrameRect,
+  width: number,
+  height: number,
+  time: number,
+  animate: boolean
+): void {
+  const scale = Math.min(width / frame.w, height / frame.h);
+  const left = (width - frame.w * scale) / 2;
+  const top = (height - frame.h * scale) / 2;
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, width, height);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, frame.w * scale, frame.h * scale);
+  ctx.clip();
+  camera.setTransform(scale, left - frame.x * scale, top - frame.y * scale);
+  renderScene(ctx, scene, camera, width, height, images, null, false, time, animate, {
+    grid: false,
+    frameOverlay: false,
+    sceneOutline: false,
+    selection: false,
+  });
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
+}
+
 export function renderWorkspacePreview(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
@@ -216,30 +252,5 @@ export function renderWorkspacePreview(
   ctx.canvas.style.height = `${h}px`;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  // Point the shared camera at the frame: its top-left corner maps to (0,0)
-  // of the preview canvas. This mutates no scene data; the editor calls
-  // camera.fit() before every draw, so leaving the preview restores the
-  // fitted transform automatically on the next repaint.
-  camera.setTransform(k, -r.x * k, -r.y * k);
-
-  ctx.fillStyle = "#000"; // clear the whole canvas (letterbox-safe base)
-  ctx.fillRect(0, 0, w, h);
-
-  // Same rendering mechanism, no grid / dimming / borders / selection.
-  renderScene(ctx, scene, camera, w, h, images, null, false, time, animate, {
-    grid: false,
-    frameOverlay: false,
-    sceneOutline: false,
-    selection: false,
-  });
-
-  // Clip out everything beyond the frame edges: paint the margins black.
-  // (Only visible when rounding leaves a sub-pixel strip.)
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, w, h);
-  ctx.rect(0, 0, r.w * k, r.h * k); // frame area becomes a hole (evenodd)
-  ctx.fillStyle = "#000";
-  ctx.fill("evenodd");
-  ctx.restore();
+  renderFramedScene(ctx, scene, camera, images, r, w, h, time, animate);
 }

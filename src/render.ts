@@ -116,6 +116,7 @@ export function hitTestImage(
   // Topmost first (last drawn).
   for (let i = images.length - 1; i >= 0; i--) {
     const img = images[i];
+    if (img.hidden) continue;
     const r = displayRect(img, t, animate);
     const local = invertAround(p, displayPivot(img, t, animate), displayRotation(img, t, animate));
     if (local.x >= r.x && local.x <= r.x + r.w && local.y >= r.y && local.y <= r.y + r.h) {

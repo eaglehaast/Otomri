@@ -27,6 +27,7 @@ export class Scene {
   // Frame center position in scene coordinates (base value / fallback when the
   // camera position track has no keys).
   frameCenter: Vec2;
+  cameraEnabled = false;
 
   // Artistic camera animation tracks (scene-level, independent of any object):
   // cameraTrack drives the animated frame center (keyframe x/y = center coords),
